@@ -129,11 +129,41 @@ compare to actual replay of those days → report PnL-gap distribution per confi
 - **Manual test (you):** reproduce the full ablation table from one command
   (`make ablation`), spot-check three cells, confirm statistical significance tests run.
 
-## Phase 5 — Write-up & release (~2–3 weeks)
+## Phase 6 — L3 ground-truth re-scope (NASDAQ equities, promoted from stretch goal 2026-10-12)
+
+**Why:** the pre-registered sim-to-real metric is degenerate on crypto L2 — `PnL_real` had to be
+*defined* as the naive-fill proxy, so `g(naive)=0` by construction and "realism closes the gap"
+cannot be claimed (see JOURNAL Entry 19 / §4 amendment). The only fix is an *independent* ground
+truth = true queue positions, which needs order-level **L3** data. Binance has no public L3, so we
+switch the empirical asset to **NASDAQ equities via LOBSTER** (message-level ITCH reconstruction).
+Spend only after the pipeline is proven on the free sample.
+
+**P6.1 ITCH convert adapter** ($0, free LOBSTER sample — AAPL 2012-06-21, level 10):
+LOBSTER message+orderbook CSV → our `.npz`. **Validate the Rust LOB reconstructs the book
+bit-exact against LOBSTER's own orderbook file, row-for-row (0 mismatches).**
+**P6.2 True queue-position fills** ($0, same sample): use message events + order references to
+compute a passive order's *actual* fills → a genuine `PnL_real`. Metric is now non-degenerate.
+**P6.3 Buy minimal data + re-run** (**$ — flag exact cost before purchase**): vendor LOCKED =
+**Databento MBO (`XNAS.ITCH`)** — chosen over LOBSTER because the level-10 LOBSTER message stream
+is incomplete (silent-entry orders, Entry 20); MBO is the full order-by-order feed with `Fill`
+records carrying the resting `order_id` (true queue ground truth) and a full-depth seed snapshot.
+$125 free signup credit; ~$0.40/GB uncompressed; always `metadata.get_cost` before a pull; a
+minimal set (few tickers × 2 days incl. held-out) likely fits the credit. Re-calibrate
+fill/latency/impact for equities, re-run the ablation with real ground truth → real gap-closing
+numbers + out-of-sample replication.
+- **Manual test (you):** P6.1 book-parity script prints 0 mismatches vs LOBSTER orderbook;
+  P6.2 a known passive order's fills match hand-traced message log.
+
+Carry-over: Rust LOB, replay, ablation harness, bootstrap-CI machinery all reused; only the data
+adapter + model calibration are asset-specific. Crypto Day A/B become a cross-asset L2 appendix
+(or cut). **Paper becomes a NASDAQ-equities study.**
+
+## Phase 5 — Write-up & release (~2–3 weeks, now follows Phase 6)
 
 arXiv preprint (q-fin.TR, endorsement via authors we build on) → open-source release with
 docs → ICAIF workshop submission (deadlines late 2026) → upstream PR of the impact-feedback
-model to hftbacktest for public credibility.
+model to hftbacktest for public credibility. §4/§5 rewritten around real L3 gap-closing (the
+degeneracy amendment is dropped once P6.2 lands).
 
 ---
 
@@ -157,6 +187,7 @@ hft-simlab/
 
 - **8 GB RAM:** Phase 3 model must stay small; mitigated by Kaggle training + local inference.
 - **Disk 24 GB:** cap data at ~5 GB compressed; rotate raw recordings after conversion.
-- **L3 data scarcity in crypto:** fill-model validation may rely on inference from trades+book
-  rather than true order IDs; the journal will document the assumption explicitly (reviewers ask).
-- **Scope creep:** DiffLOB conditioning and equities (LOBSTER) are stretch goals — cut first.
+- **L3 data scarcity in crypto:** CONFIRMED to be fatal for the gap claim on L2 (metric degenerate)
+  — resolved by promoting the equities/LOBSTER L3 path to active Phase 6 (2026-10-12).
+- **Scope creep:** DiffLOB conditioning remains a stretch goal — cut first. Equities (LOBSTER) is
+  no longer a stretch goal; it is now the primary empirical asset (Phase 6).

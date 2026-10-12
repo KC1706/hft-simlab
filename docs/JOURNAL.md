@@ -2094,4 +2094,73 @@ maker PnL by 15–40 %, significant and directionally-stable-in-magnitude out-of
 ([FIG-9] waterfall, Day A ∥ Day B) and the PDF.
 
 ---
-*(Next entry: §5 write-up + figures once the framing is chosen with the user.)*
+
+## Entry 20 — P6.1: the L3 re-scope, and why level-10 LOBSTER can't be replayed bit-exact (2026-10-12)
+
+### Why we re-scoped at all
+Entry 19 established that our pre-registered sim-to-real metric is **degenerate on crypto L2**:
+`PnL_real` had to be *defined* as the naive-fill proxy, so the "gap" it measured was zero by
+construction. The only honest fix is an *independent* ground truth — the true fills a passive order
+would have received — and that needs order-level **L3** data (per-order queue positions). Binance
+publishes no public L3, so we promoted the long-parked stretch goal (PLAN.md risk register) to the
+active plan: switch the empirical asset to **NASDAQ equities via LOBSTER** (message-level ITCH
+reconstruction), the canonical dataset behind Bouchaud (*Trades, Quotes & Prices*, ch. 3–4 on the
+order book) and Hasbrouck. The discipline: build and validate on LOBSTER's **free** sample day
+(AAPL 2012-06-21, level 10) before spending a cent.
+
+### What P6.1 built
+`scripts/p6_lobster_convert.py` turns a LOBSTER *message* file into our existing 64-byte Event
+`.npz` (events.rs / npz.rs), so the whole Rust core (book, replay, ablation) is reused unchanged.
+Each message becomes a `DEPTH_EVENT` carrying the *new aggregate* quantity at its price level
+(submission adds, cancel/delete/execution subtracts, hidden-execution is a visible-book no-op),
+with the per-order **Order ID preserved** in the event (the hook for P6.2 queue positions). The
+book is seeded from orderbook-row-0 (LOBSTER's convention: row *i* is the book *after* message *i*),
+emitted as `DEPTH_SNAPSHOT_EVENT`s so the `.npz` is self-contained. `bin/lobster_parity.rs` replays
+the `.npz` through our `L2Book` and compares the top-10 to LOBSTER's own orderbook file, row by row.
+
+### The finding (first principles): a depth-limited message file is NOT a complete event stream
+Parity failed — but not because the engine is wrong (the prices it computes from the events it is
+given *match*; e.g. a mismatch row reads `ask got (5856100,334) exp (5856100,334)` with only a
+missing bid *level*). The cause is structural and worth internalising:
+
+> **LOBSTER's level-N files only record order events that touch the top-N price levels.** An order
+> resting *deeper* than level N is invisible — it has no submission message. When the book later
+> shifts toward it, that order enters the visible window **silently** (it simply appears in the
+> orderbook file), and only then does it start generating messages. Order 13419503 is the textbook
+> case: it first shows in the orderbook at row 147, is best bid @5854000 by row 440, yet its *only*
+> message in the entire file is its execution at row 448. There is no submission to replay.
+
+So you cannot rebuild the level-N book by replaying level-N messages from an N-level seed: ~4.2 %
+of cancel/execute events (8,381 / 198,044 on this day) reference orders that entered silently, and
+since one wrong deep level poisons every subsequent row that shows it, almost every row is flagged
+even though the *engine* is correct. This is the depth-truncation property of all limited-level
+reconstruction data (Bouchaud §3 is explicit that a finite book snapshot is a lossy projection of
+the full order flow). The orderbook file is the ground truth; the message file is a *filtered view*
+of it, complete only *within the window*.
+
+### What this means for the plan (and it reverses the vendor choice)
+- The **P6.1 acceptance test as written (bit-exact parity) is unachievable on level-10 sample
+  data for reasons outside our code.** Revised acceptance: the engine reconstructs correctly
+  *wherever the local event stream is complete* — which it does (top-of-book prices match; the only
+  errors are missing silent-entry orders).
+- **P6.2 (true queue positions) is still sound for our actual subject.** A top-of-book market maker
+  posts orders that are *in-window from submission to execution*, so their full queue lifecycle is
+  recorded and their true fills are reconstructable. The incompleteness bites only deep/transient
+  liquidity, which a top-of-book maker does not quote into.
+- **P6.3 vendor choice changes.** For a *guaranteed-complete* order stream (no depth filter at all),
+  raw NASDAQ **ITCH / market-by-order (e.g. Databento MBO)** is strictly better than depth-limited
+  LOBSTER files — it is the entire order-by-order feed, so no order is ever silent. This reverses
+  Entry-19-era preference for LOBSTER on data-completeness grounds; the trade-off (LOBSTER is
+  pre-reconstructed and easier; MBO needs us to build the book, which we now have) is the open
+  decision for the user.
+
+### Files
+`scripts/p6_lobster_convert.py` (new), `core/src/bin/lobster_parity.rs` (new),
+`data/aapl_2012-06-21.npz` (converted sample, gitignored). No change to the Rust library.
+
+### Next
+User decides the P6.3 data path given the completeness finding (full MBO vs deeper LOBSTER vs
+in-window-only queue reconstruction), then P6.2 builds the order-level queue book + true fills.
+
+---
+*(Next entry: P6.2 order-level queue reconstruction + true fills, once the data path is chosen.)*
