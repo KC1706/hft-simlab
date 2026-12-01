@@ -29,9 +29,18 @@ learning journal (theory + papers + every design decision, written as the projec
 | **P3.1** | Generative market: L2→TRADES/LOBSTER adapter + model scoping | ✅ |
 | **P3.2** | Train TRADES on Kaggle (scaffold + driver; ~10M-param model trains) | ◐ |
 | **P3.3** | Stylized-fact validation suite (KS distances, real-vs-real floor verified) | ✅ |
-| **P3.4** | Generate from checkpoint, score realism, couple generator to simulator | ⏳ |
-| **P4** | RL market-maker + the ablation experiment (the headline result) | ⏳ |
-| **P5** | Write-up & open-source release | ⏳ |
+| **P3.4** | Generate from checkpoint, score realism, autoregressive book coupling | ✅ |
+| **P4** | MM/taker/RL ablation, held-out Day B, bootstrap CIs — **reframed** (see below) | ✅ |
+| **P6.1** | LOBSTER ITCH convert + book-parity; level-10 incompleteness finding | ✅ |
+| **P6.2** | True order-ID FIFO fills on LOBSTER AAPL → an independent L3 ground-truth anchor | ◐ |
+| **P5** | Write-up & open-source release (publication pivot in progress) | ◐ |
+
+> **Publication pivot (2026-12-01, after a 3-reviewer audit).** The crypto-L2 metric is degenerate
+> (`g(naive)=0` by construction — Journal Entry 19), so the paper is reframed from "measuring the
+> reality gap" to: an **open, ablatable LOB simulator** + a strategy-dependent **PnL-sensitivity
+> decomposition** + a named **L2 no-go result** + one **properly reconstructed L3 equity anchor**
+> (P6.2). The TRADES generative model is demoted to an appendix. Full plan + resume state:
+> `docs/JOURNAL.md` Entry 21 and `~/.claude-work/plans/path-b-add-valiant-deer-*.md`.
 
 ## Layout
 

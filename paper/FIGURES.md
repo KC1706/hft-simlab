@@ -122,18 +122,29 @@ prediction error is measured on embargoed held-out days, per simulator configura
 strategy, and symbol."
 **Design notes:** this figure pre-registers the design — draw it BEFORE running Phase 4.
 
-## FIG-9 ◻ — THE HEADLINE: marginal value of each realism component
-**Section:** 5 (and the abstract's number comes from it) · **Produced by:** Phase 4.3
-**Content:** waterfall chart: x = simulator configurations left→right (naive → +queue →
-+latency → +impact → +generative), y = median |PnL prediction error| (bps or % of gross PnL);
-each bar drop annotated with the marginal error reduction; whiskers = IQR across
-strategy×symbol×day cells; significance stars on each marginal step (paired test).
-Companion (same data, appendix): violin/box distributions per config.
-**Caption draft:** "Marginal reduction in backtest PnL-prediction error per realism component.
-[Component X] accounts for the largest share of the reality gap (−YY%), while [component Z]'s
-contribution is not statistically distinguishable."
-**Data to log during P4:** the full ε_csd tensor (config × strategy × symbol × day) — one
-parquet file, from which FIG-9, TAB-1, and all significance tests regenerate.
+## FIG-9 ◐ — THE HEADLINE: PnL across the realism ablation (sensitivity waterfall)
+**Section:** 5 · **Produced by:** `experiments/figures/p4_ablation_figs.py` (reads the committed
+`experiments/ablation/results.parquet` + `results_dayB.parquet`).
+**Reframed (post-degeneracy, post-review):** this is NOT a "prediction-error reduction" plot — on
+crypto L2 the naive-fill proxy *is* the ground truth (`g(naive)=0` by construction, Entry 19), so
+there is no error to reduce. FIG-9 instead shows how backtested PnL *moves* as each realism
+component switches on — a *sensitivity* decomposition. Four configs only (no 5th `+generative`:
+scale ceiling, Entry 17).
+**Content:** 2×3 grid, one panel per subject (mm ½∈{20,40,60,80}, ofi-taker, rl-mm). x =
+`naive → +fill → +fill+latency → +fill+latency+impact`; y = backtested PnL (USDT). Two series
+overlaid per panel — **Day A (calibration, #0072B2)** and **Day B (held-out, #D55E00)** — markers +
+line, with a 5–95th-percentile **seed-dispersion band**. Dotted grey zero line. **Decision grid =
+1000 ms** (matches the 1 s fill-calibration horizon; the committed Day A/B analysis is at this grid).
+**Companion — FIG-9b (`p4_gridsweep.png`):** fill-correction ΔPnL vs decision grid (log x, grids
+{100,250,500,1000,2000} ms, Day A), one line per subject, vertical marker at the 1000 ms headline —
+the reviewer-requested sensitivity check (the fill effect grows as the grid shrinks; the Day-A
+wide-maker sign is grid-dependent, stated as such).
+**Caption draft:** "Backtested PnL across the realism ablation (grid 1000 ms; band = 5–95th pct over
+simulator seeds). Each component's effect is strategy-dependent: the fill model dominates for makers,
+is exactly zero for the taker, and its Day-A wide-maker sign does not transfer to Day B. CIs are
+seed-level on one day, not a generalization CI (§4)."
+**Data:** `experiments/ablation/results.parquet` (Day A) + `results_dayB.parquet` (Day B), both with
+a `grid_ms` column; `results_gridsweep.parquet` for FIG-9b. Regenerates from one script.
 
 ## FIG-10 ◐ — Dataset stylized-facts panel (the P1.3 baseline)
 **Section:** 3.1 (or appendix data description) · **Produced by:** Phase 1.3 — DONE 2026-06-13
@@ -153,9 +164,16 @@ concave trade-response function — the targets the generative market of §3.5 m
 regenerates via `experiments/figures/p13_stylized_facts.py`. FIG-7 reuses these as its
 solid/"real" lines.
 
-## TAB-1 ◻ — Ablation table (centerpiece table, pairs with FIG-9)
-**Section:** 5 · Rows = simulator configs; columns = per-strategy median error, aggregate
-median, IQR, p-value vs previous row. One command (`make ablation`) regenerates it.
+## TAB-1 ◐ — Marginal-effect table (centerpiece table, pairs with FIG-9)
+**Section:** 5 · **Produced by:** `experiments/figures/p4_ablation_figs.py` →
+`paper/tab1_ablation.md` + `.csv`.
+**Reframed:** rows = (subject × component ∈ {fill, latency, impact}) × day ∈ {A, B}; columns =
+marginal **ΔPnL** (USDT) that the component applies to the previous config, its **95% BCa bootstrap
+CI**, the **Benjamini-Hochberg-corrected** p-value across all component tests, and a sig flag.
+**Honesty notes baked into the table footnote:** CIs are a seed-level Monte-Carlo bootstrap on ONE
+day (not a generalization CI); at `naive→+fill` the naive arm is deterministic so that CI is a
+one-sample CI on `+fill`; the taker's fill/latency effects are exact (deterministic) zeros. One
+command regenerates it from the committed parquet.
 
 ---
 

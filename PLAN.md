@@ -4,6 +4,19 @@
 and measure exactly which realism components (queue model, latency model, impact feedback) close
 that gap, by how much. The measurement itself is the publishable research contribution.
 
+> **CURRENT STATUS (2026-12-01) — publication pivot; Step 1 DONE, Step 2 next.** After a 3-reviewer
+> audit, the paper is reframed (the crypto-L2 metric is degenerate, Entry 19): the contribution is
+> now an **open ablatable simulator + a strategy-dependent PnL-sensitivity decomposition + a named
+> L2 no-go result + one properly reconstructed L3 equity anchor** (P6.2 done right: order-ID FIFO
+> true fills, equity rebate accounting, at-the-touch maker). The generative model is demoted to an
+> appendix. **Active work plan + resume state:** `docs/JOURNAL.md` Entry 21 and
+> `~/.claude-work/plans/path-b-add-valiant-deer-of-2abbfb4e-....md`.
+> **Step 1 (ablation hardening + figures) is COMPLETE** — the 100-seed sweep finished;
+> `results.parquet`/`results_dayB.parquet` (100 seeds, grid 1000) + `results_gridsweep.parquet` are
+> on disk (**do NOT re-run — ~1.5–2 h**); FIG-9/FIG-9b/TAB-1 rendered; DRAFT §5 reconciled.
+> **Resume at Step 2** (reframe + claims-audit, pure writing) per the plan file, after the user's
+> Step-1 manual test (`.venv/bin/python experiments/figures/p4_ablation_figs.py`).
+
 **Working protocol (non-negotiable):**
 1. Claude implements a step.
 2. Claude writes a journal entry in `docs/JOURNAL.md`: what was done, the theory behind it,

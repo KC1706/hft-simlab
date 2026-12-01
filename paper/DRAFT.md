@@ -346,17 +346,21 @@ strategies lose money net of adverse selection and maker fees on both days (pass
 unprofitable on this instrument — a property of the data, not a result we claim), so we read the
 ablation through the *correction* each component applies, not through profitability.
 
-**[TAB-1] Marginal effect of each realism component on backtested PnL (USDT), paired per-seed
-bootstrap 95% CI, 8 seeds; "sig" = CI excludes zero.** The *fill* column is the headline.
+**[TAB-1] Marginal effect of each realism component on backtested PnL (USDT), decision grid
+1000 ms, 100 seeds, BCa bootstrap 95% CI, Benjamini–Hochberg-corrected across tests; "sig" =
+BH-adjusted p < 0.05.** The *fill* column is the headline. CIs are a **seed-level Monte-Carlo
+bootstrap on one day**, not a generalization CI (§4); days A/B are two point estimates. The full
+machine-regenerated table is `paper/tab1_ablation.md` (one command: `p4_ablation_figs.py`).
+*(Prose below is refreshed to these values in the reframe; point-values updated here first.)*
 
 | subject | fill ΔPnL (day A) | fill ΔPnL (day B, held-out) | impact ΔPnL (A / B) | latency ΔPnL (A / B) |
 |---|---|---|---|---|
 | OFI-taker | **+0.00** det. | **+0.00** det. | −3.80 / −2.16 (sig both) | 0.00 / 0.00 |
-| MM(½=20) | +2.16 [1.37,2.98] sig | **+25.72** [24.23,26.96] sig | −4.21 / −4.50 (sig both) | +0.87 / +1.15 (ns) |
-| MM(½=40) | +1.93 [0.27,3.53] sig | **+21.35** [19.64,22.80] sig | −1.04 / −1.20 (ns both) | +0.36 / −0.07 (ns) |
-| MM(½=60) | **−3.22** [−4.83,−1.51] sig | **+14.85** [14.23,15.33] sig | −1.62 / +0.07 | +1.34 / −1.80 |
-| MM(½=80) | **−8.10** [−9.36,−6.82] sig | **+9.05** [8.07,9.96] sig | −0.01 / −0.79 (ns) | +1.12 / −0.25 |
-| RL-MM (learned) | +7.52 [6.69,8.42] sig | **+23.11** [22.42,23.78] sig | −3.19 / −2.91 (sig both) | +0.51 / −1.30 (ns) |
+| MM(½=20) | +1.81 [1.45,2.13] sig | **+24.92** [24.54,25.28] sig | −3.91 / −1.22 (sig both) | −0.16 / +0.31 (ns) |
+| MM(½=40) | +2.80 [2.27,3.27] sig | **+21.78** [21.35,22.20] sig | −1.91 / −0.53 (sig both) | −0.54 / +0.20 (ns) |
+| MM(½=60) | **−2.38** [−2.86,−1.87] sig | **+14.53** [14.15,14.89] sig | −1.17 / −1.05 (sig both) | −0.24 / −0.22 (ns) |
+| MM(½=80) | **−7.16** [−7.64,−6.70] sig | **+9.82** [9.41,10.23] sig | −1.27 / −0.58 (A sig, B ns) | +0.62 / −0.30 (ns) |
+| RL-MM (learned) | +7.43 [7.02,7.83] sig | **+21.63** [21.20,22.04] sig | −3.29 / −1.68 (sig both) | −0.07 / −0.16 (ns) |
 
 Three findings, separated by how well they survive the held-out day.
 

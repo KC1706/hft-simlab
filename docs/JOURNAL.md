@@ -2163,4 +2163,109 @@ User decides the P6.3 data path given the completeness finding (full MBO vs deep
 in-window-only queue reconstruction), then P6.2 builds the order-level queue book + true fills.
 
 ---
-*(Next entry: P6.2 order-level queue reconstruction + true fills, once the data path is chosen.)*
+
+## Entry 21 — Publication pivot (3-reviewer audit) + P4 hardening, Step 1 IN PROGRESS (2026-12-01)
+
+This entry records a major **publication pivot** decided this session, and Step 1 of execution
+(P4 ablation hardening + the headline figures). The 100-seed hardening sweep **completed in-session**;
+FIG-9 / FIG-9b / TAB-1 are rendered. The user's Step-1 manual test is below; Steps 2–6 follow.
+
+### Why a pivot — the degeneracy finally forces the paper's identity
+Entry 19 established that on crypto L2 the sim-to-real metric is degenerate: `PnL_real` is *defined*
+as the naive-fill proxy, which is byte-identical to the `naive` config, so `g(naive)=0` by
+construction and "realism closes the gap" is not demonstrable. We chose **Path B**: keep the honest
+crypto study AND add one *properly reconstructed* NASDAQ-L3 (LOBSTER AAPL) true-fill anchor where an
+independent ground truth exists. Before executing, three adversarial expert reviews were run
+(production-HFT microstructure; AI/ML + statistics; publication strategy). They converged hard, and
+three decisions were taken (all "do it right"):
+1. **L3 done properly** — a genuine order-ID FIFO reconstruction (not the optimistic any-decrease
+   estimator), equity-correct accounting (penny tick, 100-sh lots, per-share maker **rebate**, not
+   the crypto 2 bps fee), an at-the-touch maker, morning-calibrate/afternoon-evaluate (no
+   train-on-test), markout + in-window contamination bound. Reconstructing a top-of-book maker's
+   true fills gives a `PnL_real` **independent** of the sim configs — the degeneracy escape.
+2. **Generative model demoted** — §3.6–3.8 (TRADES diffusion) produce no headline result, have an
+   open failure (KS(imbalance)=0.35), and the checkpoints are `INTC` not crypto. → one scoped
+   paragraph + an appendix figure. No code/journal deleted; only paper prominence changes.
+3. **Reframe the paper fully** — drop "Reality Gap / Marginal Value" (the body can't deliver them).
+   New identity: an open, ablatable LOB simulator + a strategy-dependent **PnL-sensitivity**
+   decomposition + the **L2 no-go result** (promoted from buried amendment to a named contribution)
+   + the single L3 equity anchor. Working title: *"Which Backtest Assumption Costs You Most?"*
+
+The full step-by-step plan (6 build steps + publication handoff, with the baked-in reviewer fixes)
+lives at: **`~/.claude-work/plans/path-b-add-valiant-deer-of-2abbfb4e-...md`** (see its RESUME
+section). Reviewer fixes baked into every step: claims-audit the fill-model prose to the *shipped*
+model (P(fill|side,queue-fraction), single 1 s memoryless hazard — NOT the OFI/multi-horizon surface
+§3.2/§2 currently claim); relabel "significant out-of-sample" → **seed-level** significance on one
+held-out day (n=2 days, same symbol); interpretable headline units (bps of notional, not % of a
+negative PnL base); BH multiplicity; bump seeds 8→~100; grid-ms sensitivity; tiered reproducibility
+statement; pin deps; a currently-open venue (ICAIF '26 deadlines are past).
+
+### What Step 1 did (P4 hardening + headline figures)
+- `experiments/ablation/run_ablation.py` rewritten: **parallel** (ThreadPoolExecutor, N-1 workers —
+  the Rust binary streams the `.npz` at ~5 MB RSS, so the sweep is CPU-bound, not memory-bound);
+  takes `--grids` (a decision-grid list) and stamps a `grid_ms` column; default seeds 100; stdout
+  stats explicitly relabelled seed-level.
+- `experiments/figures/p4_ablation_figs.py` (NEW): regenerates **FIG-9** (PnL sensitivity waterfall,
+  4 configs, Day A ∥ Day B, 5–95 pct seed bands), **FIG-9b** (`p4_gridsweep.png`, fill-correction vs
+  decision grid), and **TAB-1** (`paper/tab1_ablation.md` + `.csv`) with **BCa** bootstrap CIs and
+  **Benjamini-Hochberg**-corrected significance, plus the interpretable-unit headline. Validated on
+  the committed 8-seed parquet (reproduces Entry 19 / §5 numbers exactly).
+- `paper/FIGURES.md` FIG-9 + TAB-1 specs rewritten from the obsolete "prediction-error reduction /
+  5-config" framing to the 4-config *sensitivity* framing.
+
+### The load-bearing discovery: the committed analysis is at grid = 1000 ms, not 100 ms
+`backtest.rs:489` defaults `grid_ms = 1000`; the OLD `run_ablation.py` passed **no** `--grid-ms`, so
+**every committed number (results*.parquet) and all of DRAFT §5 — including the held-out Day-B
+analysis — is at a 1000 ms decision grid.** Verified: re-running at `--grids 1000` reproduces the
+committed marginals exactly (mm20 fill +2.159, mm40 +1.931, mm60 −3.216, mm80 −8.103, ofi
+deterministic, rl-mm +7.517). So 1000 ms is adopted as the **consistent headline grid** — and it is
+*principled*: the fill hazard is calibrated at τ = 1 s (arXiv 2403.02572, Entry 7), so a 1 s re-quote
+interval makes each order's rest time match its calibrated 1 s fill probability. At finer grids the
+fill correction is much larger (mm20 ≈ +17.6 at 100 ms, 2-seed) and the Day-A wide-maker *sign-flip*
+is grid-specific — which is exactly why FIG-9b (grid sensitivity) now exists (reviewer M5).
+
+### Theory 21.1 — why these are the right statistics
+(i) **Seed-level ≠ generalization.** A "seed" only reseeds the exponential fill hazard and the
+latency draw, so dispersion across seeds is *simulator Monte-Carlo* noise on one day; with n=2 days
+there is no day-level variance to estimate. We report A and B as two point estimates and never pool
+them into an "out-of-sample CI." Verified the `naive` arm is deterministic (std 0 across seeds), so
+the `naive→+fill` CI is a one-sample CI on `+fill`, not a paired difference.
+(ii) **BCa** (Efron & Tibshirani, *An Introduction to the Bootstrap*) corrects the percentile
+bootstrap's small-n bias/skew — material at these seed counts.
+(iii) **Benjamini-Hochberg** controls the false-discovery rate across the ~36 component tests; a few
+raw-95% "sig" cells correctly drop out after correction.
+(iv) **Interpretable units:** the maker fee is `0.0002 × notional`, so traded notional is recovered
+exactly as `fees/0.0002` — giving ΔPnL in **bps of notional** with no price assumption. Headline:
+the fill correction is ≈ **+0.6 to +1.1 bps of notional** for makers on the held-out Day B.
+
+### Manual test for the user (to run once the sweep has finished — see RESUME)
+`.venv/bin/python experiments/figures/p4_ablation_figs.py` → regenerates `experiments/p4_waterfall.png`,
+`p4_gridsweep.png`, and `paper/tab1_ablation.{md,csv}`; confirm the 100-seed marginals match the
+8-seed Entry-19 table (means stable, CIs tighter) and the grid panel shows the fill effect growing as
+the grid shrinks.
+
+### Step 1 outcome (final, 100 seeds — sweep COMPLETED in-session)
+**Final 100-seed marginals (grid 1000 ms; full table in `paper/tab1_ablation.md`, BCa CIs + BH).**
+Day A fill ΔPnL: mm20 +1.81, mm40 +2.80, mm60 −2.38, mm80 −7.16, ofi +0.00 (det.), rl +7.43 — the
+tight-positive / wide-negative Day-A pattern HOLDS at 100 seeds. Day B fill ΔPnL: mm20 +24.92, mm40
++21.78, mm60 +14.53, mm80 +9.82, ofi +0.00, rl +21.63 — all positive, monotone-decreasing, HOLDS.
+Impact is a small negative correction (significant for most makers both days); latency is ns almost
+everywhere. **Interpretable headline:** fill correction ≈ **+0.6 to +1.2 bps of traded notional**
+for makers on held-out Day B (notional recovered as fees/0.0002). **Grid sensitivity (FIG-9b):** the
+fill effect grows as the grid shrinks (mm20 +18.4 @100 ms → +1.7 @1000 ms → −1.9 @2000 ms), so the
+magnitude is grid-dependent and the Day-A wide-maker sign is grid-specific — reported, not hidden.
+Rendered: `experiments/p4_waterfall.png` (FIG-9), `p4_gridsweep.png` (FIG-9b), `paper/tab1_ablation.{md,csv}`.
+So findings (i) fill dominates, (ii) taker structurally immune, (iii) Day-A sign-flip is day/grid-
+specific — all survive the harder statistics. DRAFT §5 table reconciled to these numbers.
+
+**To re-run the sweep if ever needed** (≈1.5–2 h, parallel):
+   ```
+   .venv/bin/python experiments/ablation/run_ablation.py --npz data/btcusdt_20260501_0000_0656.npz --seeds 100 --grids 1000 --out experiments/ablation/results.parquet --workers 7
+   .venv/bin/python experiments/ablation/run_ablation.py --npz data/btcusdt_20260601_dayB.npz   --seeds 100 --grids 1000 --out experiments/ablation/results_dayB.parquet --workers 7
+   .venv/bin/python experiments/ablation/run_ablation.py --npz data/btcusdt_20260501_0000_0656.npz --seeds 24 --grids 100,250,500,1000,2000 --out experiments/ablation/results_gridsweep.parquet --workers 7
+   ```
+**Next:** after the user runs the Step-1 manual test, proceed to Step 2 (reframe + claims-audit) →
+Steps 3–6 (L3 equity anchor + assembly) per the plan file.
+
+---
+*(Next entry: finish Step 1 figures from the 100-seed sweep, then Step 2 reframe + claims-audit.)*

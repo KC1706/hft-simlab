@@ -14,6 +14,11 @@ depth through this project — teaching is a first-class deliverable, equal to t
 3. Give the user the manual test for the step (defined in PLAN.md) and a plain-language
    explanation in chat. **Wait for the user to run it and confirm before the next step.**
 4. Journal entries are written in parallel with the work, never batched at the end.
+   **Docs stay in sync with project status — always.** After every step, and before ending a
+   session, make sure the status surfaces reflect the *actual* current state of the project:
+   `README.md` (status table), `PLAN.md` (current-status block), `docs/JOURNAL.md` (latest
+   entry), and `paper/DRAFT.md` / `paper/FIGURES.md`. Never leave a doc describing a stale
+   phase, an obsolete framing, or work that has since changed. This is checked, not assumed.
 5. **Paper track:** in the same session as each journal entry, draft/extend the matching
    section of `paper/DRAFT.md` (mapping is defined inside it). Journal = teaching voice;
    paper = academic voice. Any paper used in code also gets 1–2 sentences in Related Work.
