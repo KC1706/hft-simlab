@@ -1,6 +1,6 @@
-# Anatomy of the Reality Gap: Measuring the Marginal Value of Realism Components in Limit Order Book Backtesting
+# Which Backtest Assumption Costs You Most? An Open, Ablatable LOB Simulator and a Strategy-Dependent PnL-Sensitivity Study
 
-*(working title — alternatives logged in paper/NOTES.md)*
+*(title adopted 2026-12-02 after the publication pivot — alternatives logged in paper/NOTES.md)*
 
 **Target venue:** ICAIF '26/'27 workshop → main track (ACM sigconf, 8 pages) · arXiv q-fin.TR preprint first.
 **Format note:** content is drafted here in Markdown; converted to ACM LaTeX template at submission time.
@@ -8,38 +8,63 @@
 
 ---
 
-## Abstract ◻
-*(written LAST, after results exist. One sentence per: problem, gap, method, headline number, implication.)*
+## Abstract ◐ — *reframed 2026-12-02 (publication pivot); headline in interpretable units*
 
-**Placeholder thesis:** Backtest profitability of high-frequency strategies is known to transfer
-poorly to live trading, yet the simulation community lacks a quantitative decomposition of *which*
-simulator deficiencies cause how much of the error. We implement a LOB backtesting stack in which
-queue position, latency, and market-impact feedback are independently calibrated and independently
-removable, and measure — across strategies, symbols, and held-out days — the marginal reduction in
-PnL-prediction error attributable to each component. [Headline number goes here.]
+Backtest profitability of high-frequency strategies transfers poorly to live trading, yet the
+simulation community lacks a quantitative account of *which* modelling assumption moves *which*
+strategy's PnL, and by how much. We present an open, independently-ablatable limit-order-book (LOB)
+simulator — queue/fill, latency, and market-impact feedback each calibrated from free public data
+and each removable — and use it for a **strategy-dependent PnL-sensitivity decomposition**: we
+measure the signed PnL correction each assumption applies, across a maker family, an OFI taker, and
+a learned market maker, on a calibration day and one held-out day. The fill/queue assumption is the
+dominant correction for makers — on the held-out day it is worth **≈ +0.6 to +1.2 bps of traded
+notional** — is statistically significant across simulator seeds for every maker, and is **exactly
+zero for the taker** (which fills at the touch), the sharpest cross-strategy contrast in the study.
+We also report a **no-go result**: on level-2 data the only available fill ground truth is
+byte-identical to the naive configuration, so a fill model *cannot be validated* on L2 — a claim
+"realism closes the backtest–live gap" is not identifiable there. To escape it we add one properly
+reconstructed level-3 equity anchor (true order-ID FIFO fills on NASDAQ LOBSTER data; §6). All
+results are reproducible at the cost of free data. Significance is reported at the **seed level on a
+single held-out day** (n = 2 days, one symbol), not as a cross-day generalization claim.
 
-## 1. Introduction ◻ — *written during Phase 0–1*
-- The backtest-live gap as an industrial problem (cite the 888-strategy study on backtest
-  metrics' lack of predictive power).
-- Existing simulators model fidelity components ad hoc; no published component-wise attribution.
-- Contributions (draft list, refine later):
-  1. An open-source, calibrated, ablatable LOB simulation stack on free reproducible data.
-  2. Calibration recipes for fill-probability, latency-race, and impact-feedback models on
-     public crypto L2 feeds.
-  3. The first systematic ablation quantifying each realism component's contribution to
-     backtest fidelity.
+## 1. Introduction ◐ — *reframed 2026-12-02*
+- The backtest–live gap as an industrial problem (cite the 888-strategy study on backtest
+  metrics' lack of predictive power; and the negative-drift-of-fills account, arXiv 2407.16527).
+- Existing simulators model fidelity components ad hoc; no published work isolates how much each
+  assumption moves a given strategy's PnL, nor states when such a measurement is even identifiable.
+- **Contributions.** This paper makes four:
+  1. **An open, independently-ablatable LOB simulator** on free, reproducible data: queue/fill,
+     latency, and impact-feedback layers are each calibrated and each separately removable.
+  2. **A strategy-dependent PnL-sensitivity decomposition** — the signed PnL correction each
+     assumption applies, per strategy, in interpretable units (bps of traded notional), with the
+     cross-strategy contrast (maker vs taker) treated as a result, not noise.
+  3. **A named L2 no-go result:** on level-2 data the only available fill ground truth is
+     byte-identical to the naive configuration, so a fill model cannot be *validated* on L2 — the
+     "realism closes the gap" claim is not identifiable there. (Promoted from a buried
+     pre-registration amendment to a stated finding; §4.)
+  4. **One properly reconstructed L3 equity anchor** (true order-ID FIFO fills on NASDAQ LOBSTER
+     data), where an independent ground truth *does* exist, as the escape from the L2 no-go (§6).
 
-## 2. Related Work ◻ — *seeded now, grown each time we use a paper*
-- **Reality gap & simulation fidelity:** arXiv 2603.24137 (Madet et al., recipe we extend
-  from large-tick equities to crypto; their latency-race timing analysis motivates §3.3's
-  race-mode model); ABIDES (arXiv 1904.12066).
-- **Queue & fills:** Moallemi & Yuan; arXiv 2403.02572 (Hamdan & Sirignano, fill
-  probability estimation from L2 data with state-dependent conditioning; we adapt their
-  method to crypto perpetual futures and extend the state vector with OFI).
+## 2. Related Work ◐ — *reframed 2026-12-02*
+- **Reality gap & simulation fidelity:** arXiv 2603.24137 (Madet et al.) gives a
+  projection/estimation/validation recipe for closing the sim-to-real gap, and a latency-race
+  timing analysis that motivates §3.3's race-mode model. **Novelty delta:** rather than a
+  gap-closing recipe, we deliver a *component-wise PnL-sensitivity decomposition* — how much each
+  assumption moves each strategy's PnL — and we name the condition under which the gap-closing
+  question is not even identifiable (the L2 no-go, §4). ABIDES (arXiv 1904.12066) is the
+  agent-based precedent.
+- **Queue & fills:** Moallemi & Yuan (queue-position value) and arXiv 2403.02572 (Hamdan &
+  Sirignano, fill-probability estimation from L2 data); our fitted model follows the latter's
+  virtual-order-labeling idea but estimates the reduced object we actually use — **P(fill | side,
+  queue fraction)** by isotonic regression (§3.2) — not a full state-conditioned surface. Richer
+  state-conditioned and multi-horizon fill models (e.g. the convolutional-transformer survival
+  approach of arXiv 2306.05479) are a direction we leave to future work. arXiv 2407.16527 (the
+  negative drift of a limit-order fill) documents the adverse-selection bias our maker PnL exhibits.
 - **Impact & order flow:** Bouchaud propagator literature; arXiv 2601.23172 unified theory.
   Cont, Kukanov & Stoikov (arXiv 1011.6402) define order-flow imbalance and show it linearly
-  explains roughly half of short-horizon mid-price variance; we use OFI both as a pipeline
-  validation statistic (§3.1) and later as a market-state feature in the fill model (§3.2).
+  explains roughly half of short-horizon mid-price variance; we use OFI as a pipeline-validation
+  statistic (§3.1) and as a feature for the learned market maker's policy (§4), **not** as an input
+  to the fill model.
 - **Generative LOB models:** TRADES (2502.07071); DiffLOB (2602.03776); TradeFM (2602.23784).
 - **Tools:** hftbacktest (the base we extend); CoinTossX (precedent for software papers).
 - *(Each project journal entry that uses a paper must also add 1–2 sentences here.)*
@@ -112,20 +137,28 @@ PnL-prediction error attributable to each component. [Headline number goes here.
   > execution variable; a miscalibrated fill model directly translates to misstated strategy
   > profitability.
   >
-  > We replace these heuristic models with a calibrated fill-probability estimator following
-  > arXiv 2403.02572. For each resting order placed at queue position q (measured in units of
-  > level volume at arrival), we estimate P(fill within τ | q, s), where s is a market-state
-  > vector comprising spread, short-horizon realized volatility, and order-flow imbalance at
-  > arrival. Estimation proceeds from L2 data alone: a simulated passive order is inserted
-  > at a given queue position; subsequent tape events determine whether a fill would have
-  > occurred within horizon τ, using the conservative rule that a fill requires the level to
-  > be fully consumed past the order's position by trade prints (cancellations are inferred
-  > from level-quantity decreases not attributable to trades). This yields a labeled dataset
-  > of (q, s, τ, outcome) pairs from which a nonparametric fill-probability surface is fitted.
-  > [FIG-4a] shows the resulting empirical fill curves and fitted model; [FIG-4b] shows the
-  > reliability diagram on the second half of the evaluation day (expected calibration error
-  > 2–4% across horizons and sides). Calibration details and the labeled-dataset construction
-  > procedure are described in §A.1 (appendix).
+  > We replace these heuristic models with a calibrated fill-probability estimator whose
+  > labeling idea follows arXiv 2403.02572. For each resting order we estimate
+  > **P(fill within τ | side, queue fraction)**, where the queue fraction q/Q ∈ [0,1] is the
+  > fraction of resting level volume ahead of the order at arrival (0 = front, 1 = back). The
+  > object we fit and ship is deliberately reduced: it conditions on side and queue fraction
+  > only — *not* on a market-state vector. (The labeling pass additionally records the spread in
+  > ticks, but on this instrument the spread is one tick 99.9% of the time (§3.1), so it carries
+  > essentially no information and is not used; short-horizon volatility and order-flow imbalance
+  > are not computed for the fill model. Conditioning the fill surface on richer market state is
+  > left to future work, §6.) Estimation proceeds from L2 data alone: a simulated passive order
+  > is inserted at a given queue position; subsequent tape events determine whether a fill would
+  > have occurred within horizon τ, under two labeling criteria — *trade-only* (the level is
+  > consumed past the order's position by trade prints) and *any-decrease* (cancellations, inferred
+  > from level-quantity decreases not attributable to trades, also advance the queue). This yields
+  > labeled (side, q/Q, τ, outcome) tuples from which we fit **twelve isotonic fill curves** —
+  > {bid, ask} × {trade-only, any-decrease} × {1 s, 10 s, 60 s} — monotone non-increasing in queue
+  > fraction (isotonic regression; queue priority has only positive value). [FIG-4a] shows the
+  > fitted curves; [FIG-4b] shows the reliability diagram on the held-out second half of the day
+  > (per-horizon expected calibration error reported on the figure). The ablation of §5 uses the
+  > single **1 s any-decrease** curve, applied as a memoryless exponential hazard (§3.5); the other
+  > eleven curves are calibrated artifacts we expose but do not wire into the headline backtest.
+  > Calibration details and the labeled-dataset construction are described in §A.1 (appendix).
   >
   > **Draft prose (v1 addition, 2026-06-13 — empirical fill statistics):** On the BTCUSDT
   > perpetual evaluation day, the unconditional fill probability for a passive order placed at
@@ -188,7 +221,7 @@ PnL-prediction error attributable to each component. [Headline number goes here.
   > t_fill = t_active + X, where t_active = t_decision + ℓ is the order's arrival time under
   > a latency draw ℓ from the model of §3.3, and X is an exponential waiting time whose rate
   > λ = −ln(1 − p₁) is chosen so that the probability of filling within one second equals the
-  > calibrated fill probability p₁ = P(fill | q, s) of §3.2. An order is executed if its fill
+  > calibrated fill probability p₁ = P(fill | side, queue fraction) of §3.2. An order is executed if its fill
   > instant precedes its cancellation at the next re-quote; otherwise it is cancelled unfilled.
   > Under the naive baseline, fills are instead resolved deterministically against the trade
   > tape — an order fills the instant a print crosses its price — reproducing the touch rule
@@ -205,8 +238,9 @@ PnL-prediction error attributable to each component. [Headline number goes here.
   > monotonically as the re-quote interval approaches the latency scale. We note two
   > first-cut approximations, refined in §4's evaluation engine: the strategy maintains a
   > single resting order per side, and the exponential fill law honours only the one-second
-  > calibrated horizon (a memoryless approximation of the multi-horizon isotonic surface of
-  > §3.2). Quantitative ablation results appear in §5.
+  > calibrated horizon (a memoryless approximation at the 1 s horizon of the §3.2 queue-fraction
+  > fill curve; the 10 s and 60 s curves are not used in the backtest). Quantitative ablation
+  > results appear in §5.
 - 3.6 Generative counterfactual order flow (Phase 3 → here) — [FIG-7] ◐
   > **Draft prose (v0, 2026-06-28 — model and data adaptation):**
   > The parametric impact kernel of §3.4 lets the recorded market respond to the agent's
@@ -226,9 +260,13 @@ PnL-prediction error attributable to each component. [Headline number goes here.
   > at level 2, the cancellation-versus-execution attribution is inferred rather than
   > observed, making the synthesized cancellation rate an upper bound; we treat the realism of
   > the resulting stream as an empirical question answered by the stylized-fact validation of
-  > §3.7 rather than asserted. The model is scoped to approximately ten million parameters,
-  > trained on free-tier cloud GPUs and run at inference on commodity hardware, keeping the
-  > entire pipeline reproducible at zero cost.
+  > §3.7 rather than asserted. The model is scoped to approximately ten million parameters and
+  > trained on free-tier cloud GPUs with local inference on commodity hardware, so the training
+  > recipe runs at no monetary cost; we note, however, that bit-exact reproduction requires a
+  > committed checkpoint (the free Tardis.dev tier is not a stable re-download), and the
+  > checkpoint we ship was trained on NASDAQ `INTC` message data rather than on the crypto L2
+  > feed used elsewhere in this paper — the generative component is therefore a scoped,
+  > illustrative module (demoted to an appendix; see §3.6 note), not part of the headline result.
   >
   > **Draft prose (v1 addendum, 2026-06-29 — normalization and its inverse):** Training
   > operates on a per-feature standardized representation: each continuous order and book
@@ -318,17 +356,23 @@ documented proxy, since crypto L2 lacks true order-ID queue positions. The per-c
 `g(S,D,cfg) = |PnL_sim − PnL_real|`; we keep the full signed-error distribution over seeds, not just
 the mean.
 
-> **Pre-registration amendment (recorded on first running the experiment).** The ground-truth proxy
-> above — "naive-fill on the real book" — is, in our implementation, *identically* the `naive`
-> ablation configuration (both fill an order only when a real trade prints through its level).
-> Hence `PnL_sim(naive) ≡ PnL_real` and `g(naive) = 0` by construction, and a "marginal gap
-> reduction as components switch on" is not well-defined against this baseline: without level-3
-> queue data there is no truth independent of the naive proxy for the calibrated models to be
-> *closer to*. We therefore report the quantity the design can honestly measure — the **signed
-> correction** each realism component applies to the naive-real baseline, its statistical
-> significance, and, decisively, **whether that correction replicates on the held-out day**. "Does
-> adding realism change the backtested PnL, by how much, for which strategies, and does it transfer
-> across days?" replaces "does realism close a gap?". §5 reports this.
+> **Result (the L2 no-go): a fill model cannot be validated on level-2 data.** The ground-truth
+> proxy above — "naive-fill on the real book" — is, in our implementation, *identically* the `naive`
+> ablation configuration: both fill a resting order only when a real trade prints through its level.
+> Hence `PnL_sim(naive) ≡ PnL_real` and `g(naive) = 0` **by construction**. Without level-3 queue
+> data there is no truth independent of the naive proxy for a calibrated fill model to be *closer
+> to*, so "the gap closes as realism switches on" is **not identifiable** on L2 — not merely
+> unmeasured here, but unmeasurable with any L2-only ground truth. We state this as a contribution
+> (§1.3): it is a property of the data layer, not a shortcoming of a particular simulator, and it
+> tells practitioners that an L2 backtest can be made *self-consistent* but never *validated* on
+> fills. (Entry 19 recorded this first as a pre-registration amendment; we promote it to a named
+> result.) The escape is an independent ground truth where one exists — true order-ID fills on L3 —
+> which §6 supplies for one equity day.
+>
+> Given the no-go, the quantity §5 honestly measures is the **signed PnL correction** each assumption
+> applies to the naive baseline, its seed-level significance, and **whether that correction replicates
+> on the held-out day**: "does adding an assumption change the backtested PnL, by how much, for which
+> strategies, and does it transfer across days?" replaces "does realism close a gap?".
 
 **Significance.** Paired (per-seed) bootstrap confidence intervals on each component's marginal
 effect; a component "matters" when its CI excludes zero. Deterministic effects (e.g. the taker's
@@ -401,14 +445,20 @@ hand-chosen parameters. It is a *probe*, not a profitability result (§4 caveat)
 > per strategy, day A and day B overlaid, seed-dispersion bands — to be rendered from
 > `experiments/ablation/results.parquet` (day A) and `results_dayB.parquet` (day B).
 
-*Headline sentence (candidate, wording TBD): the fill-model correction alone moves backtested
-market-maker PnL by 15–40 %, is significant for every maker on a held-out day, and is exactly zero
-for takers — so a backtest's realism budget should be spent where the strategy actually interacts
-with the book.*
+*Headline sentence (candidate, wording TBD): the fill-model correction alone is worth ≈ +0.6 to
++1.2 bps of traded notional for market makers on a held-out day (a 15–40 % swing against those
+strategies' small negative PnL bases), is significant across seeds for every maker, and is exactly
+zero for takers — so a backtest's realism budget should be spent where the strategy actually
+interacts with the book.*
 
 ## 6. Limitations & Conclusion ◻
 - Crypto-L2-only validation; single-venue; inference-based fill ground truth — be loud about
   these, reviewers respect it.
+- **Future work (fill model):** the shipped fill model conditions on side and queue fraction only,
+  at a single 1 s horizon applied as a memoryless hazard. Conditioning the fill surface on richer
+  market state (spread, short-horizon volatility, OFI) and using the full multi-horizon curve set —
+  e.g. the survival-analysis approach of arXiv 2306.05479 — is a natural extension; our labeling
+  pipeline already records the data needed to fit it.
 
 ---
 

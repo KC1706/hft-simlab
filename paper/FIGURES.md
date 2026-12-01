@@ -66,8 +66,10 @@ hazard depends on both its price level and its position q within the level."
 **Caption draft:** "(a) Empirical fill probability vs normalized queue position with fitted
 model. (b) Out-of-sample calibration: predicted vs realized fill rates hug the diagonal
 (ECE = X.XX). Estimation follows arXiv 2403.02572 adapted to public L2 crypto feeds."
-**Data to log during P2.2:** per simulated order: queue estimate, market state vector,
-predicted p, realized outcome, τ. Store as parquet so the figure regenerates from one script.
+**Data to log during P2.2:** per simulated order: queue fraction (q/Q), side, spread in ticks,
+predicted p, realized outcome under both the trade-only and any-decrease criteria, τ. (The fitted
+model keys on side and queue fraction only — spread is logged but ~degenerate at one tick; no
+volatility/OFI state is computed.) Store as parquet so the figure regenerates from one script.
 
 ## FIG-5 ◐ — Latency distribution and race mode (the P2.3 evidence) — data produced 2026-06-13
 **Section:** 3.3 · **Produced by:** Phase 2.3 calibration

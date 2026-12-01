@@ -4,18 +4,22 @@
 and measure exactly which realism components (queue model, latency model, impact feedback) close
 that gap, by how much. The measurement itself is the publishable research contribution.
 
-> **CURRENT STATUS (2026-12-01) — publication pivot; Step 1 DONE, Step 2 next.** After a 3-reviewer
-> audit, the paper is reframed (the crypto-L2 metric is degenerate, Entry 19): the contribution is
-> now an **open ablatable simulator + a strategy-dependent PnL-sensitivity decomposition + a named
-> L2 no-go result + one properly reconstructed L3 equity anchor** (P6.2 done right: order-ID FIFO
-> true fills, equity rebate accounting, at-the-touch maker). The generative model is demoted to an
-> appendix. **Active work plan + resume state:** `docs/JOURNAL.md` Entry 21 and
+> **CURRENT STATUS (2026-12-02) — publication pivot; Steps 1–2 DONE + COMMITTED + TESTED, Step 3 next.**
+> After a 3-reviewer audit, the paper is reframed (the crypto-L2 metric is degenerate, Entry 19): the
+> contribution is now an **open ablatable simulator + a strategy-dependent PnL-sensitivity
+> decomposition + a named L2 no-go result + one properly reconstructed L3 equity anchor** (P6.2 done
+> right: order-ID FIFO true fills, equity rebate accounting, at-the-touch maker). The generative
+> model is demoted to an appendix. **Active work plan + resume state:** `docs/JOURNAL.md` Entry 22 and
 > `~/.claude-work/plans/path-b-add-valiant-deer-of-2abbfb4e-....md`.
-> **Step 1 (ablation hardening + figures) is COMPLETE** — the 100-seed sweep finished;
-> `results.parquet`/`results_dayB.parquet` (100 seeds, grid 1000) + `results_gridsweep.parquet` are
-> on disk (**do NOT re-run — ~1.5–2 h**); FIG-9/FIG-9b/TAB-1 rendered; DRAFT §5 reconciled.
-> **Resume at Step 2** (reframe + claims-audit, pure writing) per the plan file, after the user's
-> Step-1 manual test (`.venv/bin/python experiments/figures/p4_ablation_figs.py`).
+> **Step 1** (ablation hardening + figures) is COMPLETE/COMMITTED/TESTED — 100-seed sweep on disk
+> (`results.parquet`/`results_dayB.parquet` grid 1000 + `results_gridsweep.parquet`; **do NOT re-run —
+> ~1.5–2 h**); FIG-9/FIG-9b/TAB-1 rendered; `feat(p4)` b537f54 + `docs(p4)` 046bd63.
+> **Step 2** (reframe + claims-audit, pure writing) is COMPLETE — retitled to *"Which Backtest
+> Assumption Costs You Most?"*; abstract/§1 reframed to the four contributions; the fill-model prose
+> (§3.2/§3.5/§2) audited down to the shipped **P(fill | side, queue fraction)** single-1 s memoryless
+> model (no spread/vol/OFI state vector); L2 no-go promoted to a named §4 result; §3.6 INTC/zero-cost
+> fixed; `paper_clean.md` reframed; Entry 22 written. **Resume at Step 3** (L3 part 1: equity-correct
+> parameterized backtest + LOBSTER converter fix) per the plan file.
 
 **Working protocol (non-negotiable):**
 1. Claude implements a step.

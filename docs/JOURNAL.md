@@ -2268,4 +2268,101 @@ specific — all survive the harder statistics. DRAFT §5 table reconciled to th
 Steps 3–6 (L3 equity anchor + assembly) per the plan file.
 
 ---
-*(Next entry: finish Step 1 figures from the 100-seed sweep, then Step 2 reframe + claims-audit.)*
+
+## Entry 22 — Step 2: the reframe + claims-audit (making the prose match the code) (2026-12-02)
+
+This entry is **pure writing** — no code ran, no experiment re-ran. Its whole job is to make the
+paper honest: give it an identity that matches what the body can actually deliver, and delete every
+sentence that claims the code does more than it does. In a research project this is not cosmetic.
+A reviewer who finds *one* overclaimed method stops trusting *all* your numbers; the cheapest way to
+lose a paper is to describe a model you did not ship.
+
+### Why the reframe (the theory of our own degeneracy)
+Entry 19 found that our pre-registered sim-to-real metric is degenerate on crypto L2: the only
+ground truth L2 affords — "a resting order fills only when a real trade prints through its level" —
+is *byte-identical* to our `naive` configuration. So `g(naive) = 0` not as a measurement but as an
+identity, and "realism closes the gap" is **not identifiable**: there is no truth independent of the
+naive proxy for a calibrated fill model to be measured against. This is a real theorem about the
+*data layer*, not a bug in our simulator — and that is exactly why we now state it as a contribution
+(the **L2 no-go**) rather than apologize for it in a footnote. The escape is an *independent* ground
+truth, which only exists at L3 (true order-ID queue positions); §6 supplies one equity day of it.
+
+The paper therefore drops the "Reality Gap / Marginal Value of realism components" framing and
+becomes: an **open, ablatable simulator** + a **strategy-dependent PnL-sensitivity decomposition**
+(which assumption moves which strategy's PnL, by how much) + the **named L2 no-go** + **one L3
+anchor**. New title: *"Which Backtest Assumption Costs You Most?"* The generative TRADES model —
+no headline result, an open imbalance-KS failure, and an `INTC` (not crypto) checkpoint — is
+demoted to a scoped paragraph + appendix.
+
+### The claims-audit (prose-claimed vs what `backtest.rs` actually calls)
+The blocker. The old §3.2/§3.5/§2 described a *state-dependent, multi-horizon isotonic surface*
+P(fill | q, **s**) with s = (spread, realized volatility, OFI). The shipped model is far simpler —
+and I verified this against the source, not against the old prose:
+- `core/src/bin/backtest.rs:381` calls `p_fill(side, FillCriterion::Any, Horizon::S1, queue_frac)`.
+  So the ablation uses exactly **one** of the twelve calibrated curves — the **1 s any-decrease**
+  one — keyed on **side and queue fraction only**. No state vector enters the runtime model.
+- `queue_frac = depth / (depth + ORDER_QTY)` (`backtest.rs:378`): the resting-depth ratio at the
+  quote, not a multi-feature state.
+- That probability is turned into a **memoryless exponential hazard** `λ = −ln(1 − p₁)` matched to
+  the 1 s mass (`backtest.rs:166–173`). "Memoryless" = the only honest word: the fill clock has no
+  memory of how long the order has already rested.
+- The labeler `core/src/bin/fill_labeler.rs` logs `spread_ticks` but **never** volatility or OFI —
+  so two of the three claimed state features were never even computed; and spread is ~useless here
+  because the book is one tick 99.9% of the time (§3.1). The twelve isotonic curves
+  (`fill_tables.rs`: {bid,ask}×{trade,any}×{1,10,60 s}) are real and *are* calibrated — but eleven
+  of them are artifacts we expose, not inputs to the headline backtest.
+
+One thing the audit *kept*: FIG-4b (the reliability diagram + per-horizon ECE) is genuinely produced
+by `scripts/p22_fill_calibrate.py` → `experiments/p22_reliability.png`, so I did **not** cut it — I
+re-anchored its wording to "calibration of P(fill | queue_frac)" instead of "of a state surface."
+The discipline here: verify the artifact exists before you either boast about it *or* delete it.
+
+Concept for the user (why a memoryless hazard is a real modelling choice, not a hack): an
+exponential waiting time is the unique continuous distribution with no memory, so matching only its
+1 s mass is equivalent to assuming the instantaneous fill *rate* is constant over the quote's life.
+That is wrong in detail (front-of-queue priority decays as you wait), but it is the natural
+first-order model and it makes the latency layer *observable* — because the fill clock starts at the
+order's arrival time, a latency draw that exceeds the re-quote interval removes the fill entirely
+(Entry for P2.6). The richer object — the full multi-horizon curve conditioned on market state,
+e.g. the convolutional-transformer survival model of arXiv 2306.05479 — is now stated as future
+work, with the honest note that our labeler already logs what is needed to fit it.
+
+### Statistics wording corrected
+Every confidence interval in the paper is a **seed-level Monte-Carlo bootstrap on one day** (a seed
+only reseeds the fill hazard and latency draw), so it is simulator noise, not day-to-day
+generalization. With n = 2 days (same symbol/venue) there is no day-level variance to estimate; we
+present day A and day B as two point estimates and never pool them into an "out-of-sample CI." The
+headline is now in **interpretable units** — the fill correction is ≈ **+0.6 to +1.2 bps of traded
+notional** for makers on the held-out day (notional recovered as fees/0.0002), reused verbatim from
+Entry 21 / `paper/tab1_ablation.md`, not "+15–40% of a negative PnL base" (a ratio against a small
+negative number is unstable and misleading). §5's candidate headline sentence was reconciled to the
+same bps framing so the abstract and §5 no longer disagree.
+
+### Prior-art refresh (§2)
+Searched 2026 LOB sim-to-real / fill-calibration / backtest-ablation work. Nothing does a
+*component-wise PnL-sensitivity ablation* or names an *L2 identifiability* limit — which supports our
+novelty delta vs Madet et al. (arXiv 2603.24137): they give a gap-*closing* recipe, we give a
+sensitivity *decomposition* + the no-go. Two genuinely relevant additions were cited:
+**arXiv 2306.05479** (deep attentive survival analysis for fill probabilities — the richer fill model
+we point to as future work) and **arXiv 2407.16527** (the negative drift of a limit-order fill — the
+adverse-selection mechanism behind our makers' negative PnL base).
+
+### Files changed (prose only)
+`paper/DRAFT.md`: title; Abstract; §1 (four contributions); §2 (novelty delta + OFI-claim removed +
+two citations); §3.2 (audited to P(fill | side, queue-fraction), twelve curves stated, only 1 s-any
+wired, FIG-4b re-anchored); §3.5 (surface→curve wording); §3.6 (INTC + zero-cost caveat); §4 (L2
+no-go promoted to a named **Result**); §5 (headline reconciled to bps); §6 (fill-model future work).
+`paper/paper_clean.md`: title + abstract + §1 + §2 mirrored into the new frame. **Accepted interim
+state:** paper_clean's §3 body is still the Sept-2026 text — it carries a reframed title/abstract
+over a stale §3 until the full §-by-§ sync in Step 6. This is intentional, not an oversight.
+`paper/NOTES.md`: adopted title recorded. No figure/experiment artifacts touched.
+
+### Manual test for the user
+Read the reframed **Abstract**, **§1** (four contributions), and the **§2 / §3.2 / §3.5** diffs, and
+confirm they now describe the model the code actually runs: P(fill | side, queue fraction), the 1 s
+any-decrease curve as a memoryless exponential, no spread/vol/OFI state vector, seed-level
+significance on one held-out day, and the bps headline. Check the **§4 L2 no-go** reads as a stated
+result and that the title reads right. Confirm before Step 3 (the L3 converter + equity backtest).
+
+---
+*(Next entry: Step 3 — L3 part 1: equity-correct parameterized backtest + LOBSTER converter fix.)*
