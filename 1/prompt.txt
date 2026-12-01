@@ -1,0 +1,1 @@
+analyse he codebase and plan files, and git logs and check what work was being done and where to continue from
