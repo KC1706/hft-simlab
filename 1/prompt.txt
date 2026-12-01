@@ -1,0 +1,9 @@
+analyse he codebase and plan files, and git logs and check what work was being done and where to continue from
+
+---
+
+go ahead and also plan to update docs/jounal.md and other docs upto the project status, and add this instruction to main claude memory to always make sure to update the docs sync with the current status of project
+
+---
+
+[Image #1] [Image #2] check and explain these now
