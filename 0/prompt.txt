@@ -1,0 +1,5 @@
+check codebase and plan files to know the current statud of project and hats left
+
+---
+
+plan first for step 2
