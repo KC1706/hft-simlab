@@ -1,0 +1,141 @@
+{
+  "cli_version": "0.10.7-nightly.202609120622.174dca012",
+  "checkpoint_id": "01M8R4K7SGRJMJM2GADEANRT2K",
+  "session_id": "2abbfb4e-ed0f-428c-bea3-b8dea7a0521c",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-01T06:27:42.291363Z",
+  "branch": "entire-eval",
+  "checkpoints_count": 13,
+  "save_step_count": 7,
+  "files_touched": [
+    "experiments/ablation/results.parquet",
+    "experiments/ablation/results_dayB.parquet",
+    "experiments/ablation/run_ablation.py",
+    "experiments/p4_waterfall.png",
+    "paper/tab1_ablation.csv",
+    "paper/tab1_ablation.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-4-8",
+  "turn_id": "e95bb404798e",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 154,
+    "cache_creation_tokens": 815888,
+    "cache_read_tokens": 18403965,
+    "output_tokens": 172661,
+    "api_call_count": 78,
+    "subagent_tokens": {
+      "input_tokens": 90,
+      "cache_creation_tokens": 482657,
+      "cache_read_tokens": 2562549,
+      "output_tokens": 94619,
+      "api_call_count": 45
+    }
+  },
+  "session_metrics": {
+    "turn_count": 13
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-01T06:27:42.069768Z",
+    "agent_lines": 0,
+    "agent_removed": 0,
+    "human_added": 0,
+    "human_modified": 124,
+    "human_removed": 59,
+    "total_committed": 0,
+    "total_lines_changed": 183,
+    "agent_percentage": 0,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 697,
+      "user_lines_removed": 59,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".claude/settings.json": 90,
+        "experiments/ablation/run_ablation.py": 57,
+        "experiments/figures/p4_ablation_figs.py": 232,
+        "paper/paper_clean.md": 318
+      },
+      "user_removed_per_file": {
+        "experiments/ablation/run_ablation.py": 59
+      }
+    },
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 717,
+      "agent_lines_removed": 74,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 3,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 837,
+      "agent_lines_removed": 78,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 4,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 837,
+      "agent_lines_removed": 78,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 5,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 837,
+      "agent_lines_removed": 78,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 6,
+      "user_lines_added": 152,
+      "user_lines_removed": 62,
+      "agent_lines_added": 837,
+      "agent_lines_removed": 78,
+      "user_added_per_file": {
+        ".claude/settings.json": 90,
+        "paper/tab1_ablation.csv": 31,
+        "paper/tab1_ablation.md": 31
+      },
+      "user_removed_per_file": {
+        "paper/tab1_ablation.csv": 31,
+        "paper/tab1_ablation.md": 31
+      }
+    },
+    {
+      "checkpoint_number": 7,
+      "user_lines_added": 152,
+      "user_lines_removed": 62,
+      "agent_lines_added": 856,
+      "agent_lines_removed": 85,
+      "user_added_per_file": {
+        ".claude/settings.json": 90,
+        "paper/tab1_ablation.csv": 31,
+        "paper/tab1_ablation.md": 31
+      },
+      "user_removed_per_file": {
+        "paper/tab1_ablation.csv": 31,
+        "paper/tab1_ablation.md": 31
+      }
+    }
+  ]
+}

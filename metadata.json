@@ -1,0 +1,38 @@
+{
+  "cli_version": "0.10.7-nightly.202609120622.174dca012",
+  "checkpoint_id": "01M8R4K7SGRJMJM2GADEANRT2K",
+  "strategy": "manual-commit",
+  "branch": "entire-eval",
+  "checkpoints_count": 13,
+  "files_touched": [
+    "experiments/ablation/results.parquet",
+    "experiments/ablation/results_dayB.parquet",
+    "experiments/ablation/run_ablation.py",
+    "experiments/p4_waterfall.png",
+    "paper/tab1_ablation.csv",
+    "paper/tab1_ablation.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 154,
+    "cache_creation_tokens": 815888,
+    "cache_read_tokens": 18403965,
+    "output_tokens": 172661,
+    "api_call_count": 78,
+    "subagent_tokens": {
+      "input_tokens": 90,
+      "cache_creation_tokens": 482657,
+      "cache_read_tokens": 2562549,
+      "output_tokens": 94619,
+      "api_call_count": 45
+    }
+  }
+}
