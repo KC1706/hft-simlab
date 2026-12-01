@@ -1,0 +1,30 @@
+{
+  "cli_version": "0.10.7-nightly.202609120622.174dca012",
+  "checkpoint_id": "01M8R4KH6CN2XBAW50ENE7AS07",
+  "strategy": "manual-commit",
+  "branch": "entire-eval",
+  "checkpoints_count": 13,
+  "files_touched": [
+    "PLAN.md",
+    "README.md",
+    "docs/JOURNAL.md",
+    "paper/DRAFT.md",
+    "paper/FIGURES.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 154,
+    "cache_creation_tokens": 815888,
+    "cache_read_tokens": 18403965,
+    "output_tokens": 172661,
+    "api_call_count": 78
+  }
+}

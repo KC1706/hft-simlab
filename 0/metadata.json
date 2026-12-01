@@ -1,0 +1,43 @@
+{
+  "cli_version": "0.10.7-nightly.202609120622.174dca012",
+  "checkpoint_id": "01M8R4KH6CN2XBAW50ENE7AS07",
+  "session_id": "2abbfb4e-ed0f-428c-bea3-b8dea7a0521c",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-01T06:27:51.081361Z",
+  "branch": "entire-eval",
+  "checkpoints_count": 13,
+  "save_step_count": 1,
+  "files_touched": [
+    "PLAN.md",
+    "README.md",
+    "docs/JOURNAL.md",
+    "paper/DRAFT.md",
+    "paper/FIGURES.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-4-8",
+  "turn_id": "e95bb404798e",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 154,
+    "cache_creation_tokens": 815888,
+    "cache_read_tokens": 18403965,
+    "output_tokens": 172661,
+    "api_call_count": 78
+  },
+  "session_metrics": {
+    "turn_count": 13
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-01T06:27:50.846727Z",
+    "agent_lines": 175,
+    "agent_removed": 26,
+    "human_added": 5,
+    "human_modified": 0,
+    "human_removed": 0,
+    "total_committed": 180,
+    "total_lines_changed": 206,
+    "agent_percentage": 97.57281553398059,
+    "metric_version": 2
+  }
+}
