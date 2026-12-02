@@ -1,0 +1,157 @@
+{
+  "cli_version": "0.10.7-nightly.202609120622.174dca012",
+  "checkpoint_id": "01M8VRBS68RFK7BK7T2A02BF4K",
+  "session_id": "54ec7660-7e5e-4b2c-a3f7-d0b5696acdc9",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T16:10:55.414164Z",
+  "branch": "entire-eval",
+  "checkpoints_count": 7,
+  "save_step_count": 7,
+  "files_touched": [
+    "PLAN.md",
+    "README.md",
+    "core/src/bin/backtest.rs",
+    "core/src/bin/lobster_parity.rs",
+    "core/src/fill.rs",
+    "docs/JOURNAL.md",
+    "paper/DRAFT.md",
+    "scripts/p25_gen_fill_tables.py",
+    "scripts/p6_lobster_convert.py"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-opus-4-8",
+  "turn_id": "3a30f6b961cf",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 44,
+    "cache_creation_tokens": 253910,
+    "cache_read_tokens": 1984420,
+    "output_tokens": 43496,
+    "api_call_count": 22,
+    "subagent_tokens": {
+      "input_tokens": 78,
+      "cache_creation_tokens": 383258,
+      "cache_read_tokens": 1407550,
+      "output_tokens": 68478,
+      "api_call_count": 39
+    }
+  },
+  "session_metrics": {
+    "turn_count": 7
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-02T16:10:55.230379Z",
+    "agent_lines": 0,
+    "agent_removed": 0,
+    "human_added": 0,
+    "human_modified": 0,
+    "human_removed": 115,
+    "total_committed": 0,
+    "total_lines_changed": 115,
+    "agent_percentage": 0,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 921,
+      "user_lines_removed": 115,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".claude/settings.json": 90,
+        "PLAN.md": 21,
+        "README.md": 1,
+        "core/src/bin/backtest.rs": 214,
+        "core/src/bin/lobster_parity.rs": 8,
+        "core/src/fill.rs": 53,
+        "docs/JOURNAL.md": 117,
+        "docs/JOURNAL_WALKTHROUGH.md": 279,
+        "paper/DRAFT.md": 26,
+        "scripts/p25_gen_fill_tables.py": 71,
+        "scripts/p6_lobster_convert.py": 41
+      },
+      "user_removed_per_file": {
+        "PLAN.md": 6,
+        "README.md": 1,
+        "core/src/bin/backtest.rs": 56,
+        "core/src/bin/lobster_parity.rs": 3,
+        "core/src/fill.rs": 7,
+        "docs/JOURNAL.md": 1,
+        "paper/DRAFT.md": 2,
+        "scripts/p25_gen_fill_tables.py": 33,
+        "scripts/p6_lobster_convert.py": 6
+      }
+    },
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 831,
+      "agent_lines_removed": 115,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 3,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 831,
+      "agent_lines_removed": 115,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 4,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 831,
+      "agent_lines_removed": 115,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 5,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 831,
+      "agent_lines_removed": 115,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 6,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 831,
+      "agent_lines_removed": 115,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 7,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 831,
+      "agent_lines_removed": 115,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    },
+    {
+      "checkpoint_number": 8,
+      "user_lines_added": 90,
+      "user_lines_removed": 0,
+      "agent_lines_added": 831,
+      "agent_lines_removed": 115,
+      "user_added_per_file": {
+        ".claude/settings.json": 90
+      }
+    }
+  ]
+}

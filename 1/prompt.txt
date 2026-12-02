@@ -1,0 +1,607 @@
+check the codebase and git logs and plan/status files to knwo where to continue from
+
+---
+
+plan doe next step then pass plan to 3 passe revoew
+
+---
+
+<task-notification>
+<task-id>a9760b8f0b8ff0210</task-id>
+<tool-use-id>toolu_01VhKAf5Wu58uW9FL8Dj2SvF</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-apple-HFT-hft-simlab/1fe966bb-b310-4fc8-bd8a-191baae46f95/tasks/a9760b8f0b8ff0210.output</output-file>
+<status>completed</status>
+<summary>Agent "Explore docs for Step 4 requirements" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I have everything needed. Here is the consolidated report.
+
+---
+
+# What "Step 4" (P6.2 pt 2: true queue-position fills, `true_fill.rs`, order-ID FIFO) must deliver
+
+## 1. `docs/JOURNAL.md` — Entries 22 &amp; 23
+
+**Entry 22** (`docs/JOURNAL.md:2272`–2367, "Step 2: the reframe + claims-audit") is pure writing. Its explicit work-plan/sequence statements:
+
+- The paper's escape from the degeneracy it documents is "an *independent* ground truth, which only exists at L3 (true order-ID queue positions); §6 supplies one equity day of it." (`:2287`-2288)
+- The four-contribution reframe names "**one L3 anchor**" as contribution 4 (`:2292`-2293).
+- Its closing handoff: "Confirm before Step 3 (the L3 converter + equity backtest)." (`:2365`)
+
+Entry 22 does **not** itself enumerate the full step list — the authoritative step sequence lives in the resume plan file (see §5 below). Entry 22's role is to establish *why* Step 4 is needed: on L2, `g(naive)=0` by identity, so a fill model is unvalidatable; L3 order-ID queue positions are the only independent truth, and Step 4 is where that truth gets reconstructed.
+
+**Entry 23** (`:2369`–2484, "Step 3 (P6.2 pt 1): the simulator learns to speak equities") sets up Step 4 and hands off to it explicitly:
+
+- It deliberately logged per-order size now so Step 4 can consume it: "I also started storing each message's **own order size in `fval`**… Step 3 doesn't use it, but **Step 4's true order-ID FIFO book is rebuilt from exactly these per-order sizes** — logging it now (vs re-converting later) follows the figure/data-track rule." (`:2399`-2401)
+- Trades are now emitted on visible executions (`ival==4`), sequenced before the depth delta (trade-before-depth), with aggressor side = opposite of LOBSTER `direction` and a `assert aggressor_bit != side_bit` guard (`:2381`-2397). This is the event stream Step 4 walks.
+- Closing handoff line: "**Confirm before Step 4** (`true_fill.rs`, the order-ID FIFO reconstruction)." (`:2480`) and the final line: "*(Next entry: Step 4 — L3 part 2: true order-ID FIFO fills, the independent PnL_real.)*" (`:2484`)
+
+So Entry 23 leaves Step 4 with: a converted AAPL npz carrying per-order `fval` sizes + trade events with correct aggressor side, an equity-parameterized backtest, and an idle `--fill-table` loader (used later in Step 5, not Step 4).
+
+## 2. `paper/DRAFT.md` — §4 no-go and the PnL_real / true-fills / L3-anchor claims
+
+**§1 contribution 4** (`paper/DRAFT.md:45`-46): "**One properly reconstructed L3 equity anchor** (true order-ID FIFO fills on NASDAQ LOBSTER data), where an independent ground truth *does* exist, as the escape from the L2 no-go (§6)."
+
+**§4 — the L2 no-go result** (`:359`-370): the named result states `PnL_sim(naive) ≡ PnL_real` and `g(naive)=0` **by construction** on L2; "Without level-3 queue data there is no truth independent of the naive proxy… The escape is an independent ground truth where one exists — **true order-ID fills on L3** — which §6 supplies for one equity day." (`:362`-370)
+
+**What the paper needs Step 4 to substantiate:** that an *independent* `PnL_real` genuinely exists at L3 — i.e. a PnL computed from true order-ID FIFO fills that is **not** identical to the naive proxy. This is the whole validity of contribution 4 and the §4-escape claim. The "one properly reconstructed L3 equity anchor" = one equity day (NASDAQ AAPL 2012-06-21, LOBSTER level-10) where fills are reconstructed from actual order-ID queue positions rather than a trade-through proxy.
+
+**§6** (`:454`-475) currently carries only *mechanics* (v0 prose). It explicitly defers the result to Step 4/5: the naive run "establishes the baseline on which §6's anchor comparison — **naive vs calibrated-fill vs the true order-ID FIFO fills** — is built. *(The anchor result and figure are produced in the following step; this subsection records the mechanics so they are stated before the numbers.)*" (`:472`-475). The heading reads "◐ … [FIG to come, Step 5]" (`:454`). So Step 4 must add the §6 methods prose for the true-FIFO reconstruction and `PnL_real`; the numeric anchor comparison + figure come in Step 5.
+
+## 3. `paper/FIGURES.md` — Phase-6 / L3 / true-fill / PnL_real figures
+
+Important finding: **FIGURES.md currently contains NO Phase-6 / L3 / equity / PnL_real figure spec.** Every spec present (FIG-1…FIG-10, TAB-1) is architecture, the four-lies schematic, crypto calibration (FIG-4/5/6), stylized facts (FIG-7/10), the crypto protocol diagram (FIG-8), or the crypto ablation headline (FIG-9/9b + TAB-1, `:127`-178). None reference L3, AAPL, order-ID FIFO, or `PnL_real`.
+
+The L3 anchor figure (`experiments/p6_l3_anchor.png` + its data parquet, and a new FIGURES.md FIG spec) is created in **Step 5**, per the plan (`PLAN.md:203`-204). Therefore:
+
+- There is no pre-written FIG-N whose data Step 4 fills. Instead, under the project's non-negotiable figure/data-track rule (FIGURES.md "Production rules", `:182`-186: "**Log the figure's raw data DURING the phase** … never re-run experiments for plotting"), **Step 4 must emit, as parquet, exactly the raw data the Step-5 L3-anchor figure will consume.** From PLAN Step 4/5, that data set is:
+  - per-fill records of the at-the-touch maker under the true-FIFO rule (side, tick/price, timestamp, partial-fill shares),
+  - **markout** columns (mid move at +1 s / +10 s after each fill = adverse selection) (`PLAN.md:187`),
+  - the per-fill/per-order **in-window-completeness fraction** (the honest contamination bound vs Entry-20 silent-entry orders) (`PLAN.md:188`-189),
+  - `PnL_real` (and the baseline `PnL_naive`, with `PnL_+fill` added in Step 5) so Step 5's `g(cfg)=|PnL_cfg − PnL_real|` block-bootstrap can run.
+
+So the figure Step 4 must "produce data for" is the forthcoming **FIG (L3 equity anchor)** rendered by `experiments/figures/p6_l3_anchor.py` → `experiments/p6_l3_anchor.png` (PLAN `:203`); Step 4 owns its parquet even though the spec/plot land in Step 5.
+
+## 4. `PLAN.md` P6.2 and current-status block
+
+- **P6.2** (`PLAN.md:176`-177): "**True queue-position fills** ($0, same sample): use message events + order references to compute a passive order's *actual* fills → a genuine `PnL_real`. Metric is now non-degenerate."
+- **Manual test, confirmed verbatim** (`PLAN.md:186`-187): "P6.2 a known passive order's fills match hand-traced message log." Restated in the Step-4 block (`:192`-193): "**Manual test (PLAN P6.2):** hand-trace one passive order's fills from the raw message log; `true_fill` matches it row-for-row."
+- **Current-status block** (`PLAN.md:7`-37): Steps 1–2 DONE/COMMITTED/TESTED; **Step 3 CODE COMPLETE but UNCOMMITTED on disk (9 modified files) pending the user's manual test.** On resume: if the user confirms the Step-3 test, commit `feat(p6.2): equity-correct parameterized backtest + LOBSTER trades` (explicit paths, **no Claude attribution**), *then* Step 4 (`true_fill.rs`, order-ID FIFO). The Step-3 manual test to clear first: the `--instrument equity --strategy mm --quote-mode touch --seed 1` run showing ~4.4k non-zero naive fills, USD PnL ≈ −$13.6k, negative `fees`.
+
+## 5. `~/.claude-work/plans/path-b-add-valiant-deer-*.md` — the resume-state plan
+
+File exists and is readable: `/Users/apple/.claude-work/plans/path-b-add-valiant-deer-of-2abbfb4e-ed0f-428c-bea3-b8dea7a0521c.md`. It is the authoritative 7-step sequence. Its **Step 4** spec (`:179`-193, "L3 part 2: the true order-ID FIFO reconstruction") is the most precise statement of what Step 4 must deliver:
+
+**Rust module (`core/src/bin/true_fill.rs`) behavior** (`:180`-186):
+- Maintain a **per-order book** `HashMap&lt;order_id → (side, tick, remaining_qty)&gt;` built from events: submit adds the `fval` size; `ival ∈ {2,3}` (cancel/delete) reduce; `ival == 4` (visible execution) reduces **from the front**.
+- An at-the-touch maker **joins the back**; at placement, **snapshot the set of order_ids resting at its tick** ("ahead").
+- Decrement shares-ahead **only on `ival ∈ {2,3,4}` of *ahead* IDs** — a cancel *behind* must NOT advance us.
+- Once shares-ahead ≤ 0, **fill our order from subsequent `ival==4` executed volume**, tracking **partial fills**.
+- Drive queue-ahead from **execution events only** (no double-decrement with the depth delta — the trade-before-depth rule from `p0_convert`).
+
+**Measurement / honesty requirements** (`:187`-191):
+- Equity PnL + **markout** (mid move at +1 s/+10 s after each fill = adverse selection).
+- Report the **fraction of our fills whose queue lifecycle was fully in-window** (contamination bound vs Entry-20 silent-entry orders); exclude/flag intervals where our quote improved the BBO to a price with no real flow.
+- State that `PnL_real` is a **zero-latency, conservative** estimate (fill strictly after real shares ahead).
+
+**Deliverables (same session, non-negotiable workflow)** (`:192`-193): Journal entry (plan calls it "Entry 21 (pt 2)"; in practice this is the next sequential entry, **Entry 24**) + the §6 methods prose for the true-FIFO reconstruction. **Manual test:** hand-trace one passive order's fills from the raw message log and confirm `true_fill` matches row-for-row.
+
+**Risk the plan flags** (`:250`-251): "**Scope creep** on Step 4 (per-order book) is the main effort risk — keep `true_fill.rs` isolated and minimal; it is the load-bearing new engineering."
+
+Note on scope boundary: fill-model *calibration*, the `naive` vs `+fill` vs true-FIFO **comparison**, the block-bootstrap gaps, and the figure/FIGURES.md spec are **Step 5** (`:195`-211), not Step 4. Step 4 produces `PnL_real` + its per-fill/markout/in-window parquet and the §6 methods text.
+
+## 6. `README.md` status table — Phase 6
+
+`README.md:34`-35:
+- **P6.1** = ✅ ("LOBSTER ITCH convert + book-parity; level-10 incompleteness finding").
+- **P6.2** = ◐ "Equity-correct parameterized backtest + LOBSTER trades (**pt 1**); **true order-ID FIFO fills next (pt 2)**." 
+
+So the README already marks Step 4 (P6.2 pt 2, true order-ID FIFO) as the explicit "next" pending item; P6.3 (paid Databento) is out of scope / future work.
+
+---
+
+## Bottom line — what Step 4 must produce
+
+Under the project's non-negotiable "code + journal + paper section + figure data in one session" workflow (`PLAN.md:39`-46; plan file `:128`-136):
+
+1. **Code:** a new, isolated, minimal `core/src/bin/true_fill.rs` that reconstructs a per-order FIFO book (`HashMap&lt;order_id → (side,tick,remaining_qty)&gt;`) from the LOBSTER events Entry 23 prepared (per-order `fval` sizes + `ival==4` trades, aggressor side correct, trade-before-depth), snapshots the order_ids ahead at placement, advances only on ahead-ID events `{2,3,4}`, fills our at-the-touch order from subsequent executed volume with partial-fill tracking, and outputs an independent `PnL_real` (zero-latency, conservative) — plus markout (+1 s/+10 s) and the in-window-completeness contamination fraction. Must compile with `cargo test &amp;&amp; cargo build --release`.
+
+2. **Figure data:** emit that per-fill/markout/in-window/`PnL_real`(+`PnL_naive`) data as parquet now, so Step 5's `experiments/figures/p6_l3_anchor.py` → `experiments/p6_l3_anchor.png` (and its new FIGURES.md FIG spec) regenerates without re-running. No L3 FIG-N exists in FIGURES.md yet — Step 4 feeds the one Step 5 creates.
+
+3. **Journal:** next sequential entry (the plan labels it "pt 2"; the running counter makes it **Entry 24**) — theory from first principles (FIFO price-time priority, adverse-selection markout; Harris/Bouchaud as already cited in Entry 23).
+
+4. **Paper:** fill in `paper/DRAFT.md` §6 with the true-FIFO reconstruction + `PnL_real` methods (the §6 v0 prose at `:454`-475 explicitly promises this "in the following step").
+
+5. **Manual-test acceptance criterion (PLAN P6.2):** hand-trace one known passive order's fills from the raw LOBSTER message log; `true_fill` must match it **row-for-row**.
+
+Prerequisite gate: Step 3 is still uncommitted on disk — its manual test (`backtest … --instrument equity --strategy mm --quote-mode touch --seed 1`) must pass and be committed as `feat(p6.2): equity-correct parameterized backtest + LOBSTER trades` (explicit paths, no Claude attribution) before Step 4 begins.
+
+Relevant files: `/Users/apple/HFT/hft-simlab/docs/JOURNAL.md` (Entries 22 `:2272`, 23 `:2369`), `/Users/apple/HFT/hft-simlab/paper/DRAFT.md` (§1 `:45`, §4 `:359`, §6 `:454`), `/Users/apple/HFT/hft-simlab/paper/FIGURES.md` (no L3 spec; rules `:182`), `/Users/apple/HFT/hft-simlab/PLAN.md` (P6.2 `:176`, status `:7`), `/Users/apple/HFT/hft-simlab/README.md` (`:34`), `/Users/apple/.claude-work/plans/path-b-add-valiant-deer-of-2abbfb4e-ed0f-428c-bea3-b8dea7a0521c.md` (Step 4 `:179`).</result>
+<usage><subagent_tokens>70174</subagent_tokens><tool_uses>11</tool_uses><duration_ms>105881</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>afcdc08587fffc25f</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-apple-HFT-hft-simlab/1fe966bb-b310-4fc8-bd8a-191baae46f95/tasks/afcdc08587fffc25f.output</output-file>
+<status>completed</status>
+<summary>Agent "Explore LOBSTER converter + npz schema" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I now have a complete picture. Here is my report.
+
+---
+
+# LOBSTER converter &amp; .npz schema — findings for `true_fill.rs`
+
+## 1. The converter: `scripts/p6_lobster_convert.py` (full file, 196 lines)
+
+### Output .npz structure
+`np.savez_compressed(args.out, data=out)` (line 187) writes a **single zip member `data`** — a flat 1-D structured array. Verified on the actual sample: `members: ['data']`, `shape: (424068,)`.
+
+The record dtype (lines 62–66, and mirrored/enforced in `core/src/npz.rs:31-32` `EXPECTED_DESCR`, `core/src/events.rs:34-51`) is a fixed **64-byte** row:
+
+```python
+EVENT_DTYPE = np.dtype([
+    ("ev", "&lt;u8"), ("exch_ts", "&lt;i8"), ("local_ts", "&lt;i8"),
+    ("px", "&lt;f8"), ("qty", "&lt;f8"), ("order_id", "&lt;u8"),
+    ("ival", "&lt;i8"), ("fval", "&lt;f8"),
+])
+```
+
+Per-field meaning as the converter populates them:
+
+| Field | Type | Meaning in this converter | Source line |
+|---|---|---|---|
+| `ev` | u64 | Packed event-kind (low byte) + attribute bits (side/exch/local). See bit table below. | 118, 160, 170 |
+| `exch_ts` | i64 | Exchange timestamp, **nanoseconds since midnight** (`ts_ns = rint(t * 1e9)`, line 92). | 92, 119, 161, 171 |
+| `local_ts` | i64 | Same value as `exch_ts` (no latency model in the feed). | 120, 162, 172 |
+| `px` | f64 | **Raw LOBSTER integer price = dollars × 10000**, stored as float (e.g. `5859400.0` = $585.94). Book uses `tick_size=1.0` so each integer is its own tick. | 89, 121, 163, 173 |
+| `qty` | f64 | For DEPTH events: the **NEW aggregate level quantity** after the message. For TRADE events: the **trade size** (this execution's shares). | 122, 164, 174 |
+| `order_id` | u64 | LOBSTER **Order ID (col 3)** = unique order reference. Written on **every** depth event (line 175) and every trade event (line 165). `0` only on the seed snapshot rows. | 165, 175 |
+| `ival` | i64 | The **LOBSTER message Type code** (see below); `0` on seed rows. | 123, 166, 176 |
+| `fval` | f64 | This message's **own order size** (`size[i]`) — the per-order share count, distinct from `qty`'s aggregate. Written on DEPTH events only (line 177); `0.0` on trade and seed rows. | 177 |
+
+Note: in `events.rs:45-50` the Rust struct still labels `order_id` "zero in our L2 data" and `ival`/`fval` "Reserved" — those doc comments predate the LOBSTER L3 use; the converter and Journal entry 23 are the authoritative description.
+
+### `ev` bit encoding (lines 50–56)
+```
+DEPTH_EVENT          = 1        # low byte kind
+TRADE_EVENT          = 2        # low byte kind
+DEPTH_SNAPSHOT_EVENT = 4        # low byte kind (seed only)
+BUY_EVENT  = 1 &lt;&lt; 29           # bid side / buyer-initiated trade
+SELL_EVENT = 1 &lt;&lt; 28           # ask side / seller-initiated trade
+EXCH_EVENT  = 1 &lt;&lt; 31
+LOCAL_EVENT = 1 &lt;&lt; 30
+```
+`kind()` is `ev &amp; 0xff` (`events.rs:56-57`); side read via `is_buy`/`is_sell` masks (`events.rs:60-68`).
+
+### ALL `ival` event-type codes (lines 13, 134–145, 176; ReadMe lines 48–56)
+These are the raw LOBSTER Type codes, carried verbatim into `ival`:
+
+- **`ival==1`** — Submission of a new limit order → adds resting liquidity: `agg[key] += size` (line 135).
+- **`ival==2`** — Cancellation (partial deletion of a limit order) → `agg[key] -= size` (line 136–144).
+- **`ival==3`** — Deletion (total deletion of a limit order) → `agg[key] -= size`.
+- **`ival==4`** — Execution of a **visible** limit order → `agg[key] -= size`; **this is the one that also emits a TRADE_EVENT** when `--emit-trades` (lines 154–167).
+- **`ival==5`** — Execution of a **hidden** limit order → **no change to the visible book** (line 145), emitted as a no-op depth event at current qty; **no trade emitted** (deliberately excluded, line 77 / Journal 2392).
+- **`ival==7`** — Trading halt indicator. The docstring (line 13) lists 1/2/3/4/5/7 but the reconstruction `if/elif` only handles 1 and 2/3/4; a type-7 row falls through (no agg change) and emits a depth event at the current qty with price `-1`/`0`/`1` (halt/quote/resume sentinels, ReadMe lines 107–131). Note: in the actual sample there are **no** type-7 rows (`ival counts: {1:191014, 3:171126, 4:47316, 5:11332, 2:3260, 0:20}`).
+- **`ival==0`** — not a LOBSTER code; it marks the **seed DEPTH_SNAPSHOT rows** (line 123). There are exactly 20 in the sample (top-10 book × 2 sides).
+
+(The `ival==4` count of 47316 = 23658 TRADE rows + 23658 DEPTH rows — each visible execution emits both, confirming the trade-before-depth pairing.)
+
+### `direction` / side and "aggressor = opposite of direction"
+LOBSTER col 6 `direction` is the side of the **resting limit order that was executed/affected**, NOT the incoming order (ReadMe lines 66–73; Journal 2386–2390):
+- `direction == +1` → resting **buy** limit (bid side)
+- `direction == -1` → resting **sell** limit (ask side)
+
+For the **resting-order side bit** (all depth events, line 130): `side_bit = BUY_EVENT if d==1 else SELL_EVENT`.
+
+For a **trade** (line 155): `aggressor_bit = BUY_EVENT if d==-1 else SELL_EVENT`. Concretely: a resting ask (`d=-1`) getting hit means the incoming order **bought** → `BUY_EVENT`; a resting bid (`d=+1`) hit means the aggressor **sold** → `SELL_EVENT`. Enforced by `assert aggressor_bit != side_bit` (lines 157–159).
+
+### Units summary
+- Price: integer dollars × 10000 (stored as f64). Book tick = 1.0.
+- Size/qty/fval: integer share counts (stored as f64).
+- Timestamps: nanoseconds since midnight (i64).
+
+## 2. LOBSTER format documentation in the repo
+- **`data/lobster_sample/LOBSTER_SampleFiles_ReadMe.txt`** (official LOBSTER v. 01-Sept-2013) is the authoritative spec. Message file is `N×6`: Time / Type / OrderID / Size / Price / Direction (lines 41–73). Type codes 1–5, 7 defined at lines 48–56 exactly as you listed (note: LOBSTER's own doc does not define a "6 = cross"; it jumps 5→7). Direction at lines 66–73. Trading-halt type-7 semantics at lines 107–131. Orderbook file is `N×(4×levels)` = AskPrice/AskSize/BidPrice/BidSize per level, with unoccupied-level sentinels ±9999999999 (lines 76–105).
+- **Converter header comment** `scripts/p6_lobster_convert.py:1-44` restates the column spec and type codes, plus the seeding/reconstruction scheme.
+- **`docs/JOURNAL.md:2369-2476` (Entry 23)** is the narrative rationale (aggressor-side trap, `fval` purpose, parity hardening).
+
+## 3. Sample data `data/aapl_2012-06-21.npz`
+Loaded directly (no dedicated loader script needed; `core/src/npz.rs` mmaps it, and `core/src/bin/lobster_parity.rs` / `backtest.rs` consume it):
+- Member `data`, shape `(424068,)`, dtype = the 8-field 64-byte struct above.
+- First 20 rows are seed `DEPTH_SNAPSHOT` events (`ival==0`, `order_id==0`, `fval==0`), capturing the top-10 book both sides after message 0.
+- Every subsequent row is a per-message `DEPTH_EVENT` (with interleaved `TRADE_EVENT`s), and **carries the message-level `order_id` and per-order `fval`**. Example type-1 row: `order_id=16113584, ival=1, fval=18.0, qty=18.0`.
+
+**This npz carries genuine L3 message-level order references, not just L2 aggregates.** `qty` gives the L2 aggregate at the level; `order_id` + `fval` + `ival` give the L3 per-order detail.
+
+## 4. Critical assessment: is true-queue FIFO computable from current output?
+
+**Yes — the data needed is present, with one documented caveat.** The converter emits, for the entire recorded session, a complete per-order event stream:
+
+- **Submissions (`ival==1`)** carry the new order's `order_id`, its price `px`, and its size `fval`. → you can insert each resting order into a per-price FIFO queue with the correct arrival order (rows are in timestamp order) and size.
+- **Partial cancels (`ival==2`)** and **deletes (`ival==3`)** carry the same `order_id` + `fval`, letting you shrink/remove that specific order from its queue.
+- **Visible executions (`ival==4`)** carry `order_id` = **the resting order that was executed** (line 165 comment: "the resting order that was executed (L3 ground truth)"; line 175 on the paired depth event). The size consumed is in `fval` (depth row) / `qty` (trade row). → you know **exactly which resting order, by ID, was consumed and by how much**, in sequence, at each price level.
+
+Regarding your specific worry — **execution events (`ival==4`) are tied to the RESTING order_id being executed, not merely the aggressor.** The `order_id` column is the passive/resting order (`direction` is that resting order's side). The aggressor is only encoded as the `ev` side-bit on the companion TRADE_EVENT; the aggressor's own order ID is not provided by LOBSTER at all. For FIFO queue consumption this is exactly what you want: you can replay type-1/2/3/4 by `order_id` and reconstruct, for any resting passive order at a price level, the precise sequence and quantities of executions that consumed the queue ahead of and including it.
+
+**The caveat (from Journal entry 23 / entry 20, lines 2403–2414):** level-10 LOBSTER has "silent-entry" orders — any order that was resting **deeper than level 10 before the recording started** (or deeper than level 10 at any time) has **no submission (`ival==1`) message** in the file. For such orders you will see a cancel/execute (`ival` 2/3/4) referencing an `order_id` you never saw submitted. The converter clamps the resulting negative aggregate to 0 (lines 137–139, `n_clamped`). For true FIFO this means: at price levels that were ever outside the top 10, the queue is **incompletely seeded** — you can't know the full queue contents from this feed. The first level-1 parity divergence is row 449 (order 13419503). Within levels that stay inside the top-10 recorded depth, the stream is complete and FIFO is exact.
+
+**Bottom line:** No converter extension is strictly required to build `true_fill.rs` — `order_id`, `ival` (event type), `fval` (per-order size), `px`, and `exch_ts` together give a replayable L3 order-ID FIFO stream, and executions are attributed to the resting order. The only inherent limit is the depth-10 truncation (silent-entry orders beyond level 10), which is a property of the source data, not the converter, and already characterized in the parity check. If you need deeper-than-10 queues you'd need a deeper LOBSTER export (e.g. level-50), not a converter change.
+
+### Key files
+- `/Users/apple/HFT/hft-simlab/scripts/p6_lobster_convert.py` — converter (lines 62–66 dtype; 134–145 reconstruction; 154–177 trade+depth emission with order_id/fval).
+- `/Users/apple/HFT/hft-simlab/data/lobster_sample/LOBSTER_SampleFiles_ReadMe.txt` — format spec (lines 41–73, 107–131).
+- `/Users/apple/HFT/hft-simlab/docs/JOURNAL.md` — Entry 23 (lines 2369–2476); silent-entry note (lines 2403–2414).
+- `/Users/apple/HFT/hft-simlab/core/src/events.rs` — `Event` struct (lines 32–51), kind/side helpers (53–79).
+- `/Users/apple/HFT/hft-simlab/core/src/npz.rs` — `EXPECTED_DESCR` dtype guard (lines 31–32, 140–142), field offsets (lines 219–221).
+- `/Users/apple/HFT/hft-simlab/data/aapl_2012-06-21.npz` — sample output, 424068 events.</result>
+<usage><subagent_tokens>46764</subagent_tokens><tool_uses>9</tool_uses><duration_ms>108316</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a78da1091b2f508e3</task-id>
+<tool-use-id>toolu_011ApnTyH4S2m6kUSEdohtek</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-apple-HFT-hft-simlab/1fe966bb-b310-4fc8-bd8a-191baae46f95/tasks/a78da1091b2f508e3.output</output-file>
+<status>completed</status>
+<summary>Agent "Explore Rust fill/backtest core" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I have everything needed. Here is the full investigation report.
+
+---
+
+# HFT-SimLab Rust core — findings for `true_fill.rs`
+
+All paths absolute. The single most important discovery: **the LOBSTER converter already emits full L3 ground truth into the npz** (`order_id`, LOBSTER event type, and per-order size), so `true_fill.rs` has all raw material it needs on the Rust side without touching Python again.
+
+## 1. `core/src/fill.rs` — current calibrated fill model
+
+The model is **not** a per-event matcher; it is a lookup over 12 pre-fitted isotonic curves `P(fill within horizon | queue_frac)`, plus the sim-side conversion of a 1 s probability into a memoryless exponential fill time (that conversion lives in `backtest.rs`, not here).
+
+Enums (`/Users/apple/HFT/hft-simlab/core/src/fill.rs:18-32`):
+```rust
+pub enum FillCriterion { Trade, Any }      // Trade = advances on prints only; Any = any level decrease
+pub enum Horizon { S1, S10, S60 }
+```
+
+The model struct and its loader — this is the "recently added `--fill-table` runtime loader" (`fill.rs:40-72`):
+```rust
+#[derive(Clone, Debug, Default)]
+pub struct CalibratedFillModel {
+    loaded: Option&lt;Box&lt;[[f64; t::N]; N_CURVES]&gt;&gt;,   // None =&gt; compiled-in const crypto tables
+}
+pub fn new() -&gt; Self                 // uses compiled const tables (fill_tables.rs)
+pub fn from_file(path: &amp;str) -&gt; Self // loads per-asset table at runtime
+```
+`from_file` parses a flat whitespace text file: tag `"fill_tables_v1"`, then `N` (must equal compiled `N`=101), then `N_CURVES`=12 curves × `N` floats in KEYS order `bid_{trade,any}_{1,10,60}s` then `ask_...`. Same text-file convention as the RL-weights loader. Panics loudly with a generation hint on any schema mismatch.
+
+Public API that `backtest.rs` calls (`fill.rs:76-84`):
+```rust
+pub fn p_fill(&amp;self, side: Side, crit: FillCriterion, horizon: Horizon, queue_frac: f64) -&gt; f64
+```
+`queue_frac` ∈ [0,1] (0 = front of queue), clamped and linearly interpolated on the 101-point grid (`interp`, `fill.rs:122-131`). Curve selection index order is defined in `idx` (`fill.rs:94-99`): `side_base (Bid=0,Ask=6) + crit_base (Trade=0,Any=3) + horizon (0/1/2)`.
+
+The "single-1s memoryless model": `p_fill(..., Horizon::S1, ...)` returns the calibrated 1 s cumulative probability; `backtest.rs::schedule_fill_time` turns it into `active_ts + Exp(λ)` with `λ = -ln(1 - p_1s)` (see §2). The 12 const curves are in `/Users/apple/HFT/hft-simlab/core/src/fill_tables.rs` (`N=101`, `STEP=0.01`, arrays `BID_TRADE_1S`…`ASK_ANY_60S`), generated from `experiments/data/p22/fill_model.json`.
+
+6 unit tests here (unit-interval, monotonicity in queue_frac, horizon ordering, Any≥Trade dominance, interpolation, clamping).
+
+## 2. `core/src/bin/backtest.rs` — event loop and where true-fill plugs in
+
+**Instrument/fee/quote-mode parameterization (Entry 23)** — `backtest.rs:49-124`:
+```rust
+enum Fee { Rate(f64), PerShare(f64) }      // :49-55; charge() returns signed cash cost, rebate negative
+enum QuoteMode { MidOffset, AtTouch }      // :67-73
+struct Params { book_tick_size, quote_tick, lot_size, max_position, skew_ticks,
+                price_scale, quote_mode, maker_fee: Fee, taker_fee: Fee,
+                naive_latency_ns, currency }   // :77-90
+const CRYPTO: Params  // :94-106   MidOffset, Fee::Rate(0.0002/0.0004), tick 0.1
+const EQUITY: Params  // :112-124  AtTouch, Fee::PerShare(-20.0 rebate / +30.0), book_tick 1.0, price_scale 1e4
+```
+`--instrument crypto|equity` selects the preset (`:607-615`), `--quote-mode offset|touch` and `--fill-table`, `--lot/--max-pos/--maker-fee/--taker-fee/--tick/--price-scale` override on top (`:650-662`).
+
+**Strategies** (`:133-138`): `enum Strategy { Mm, OfiTaker, RlMm }`.
+- `Mm`: fixed-offset skewed maker — `requote`/`requote_params` (`:414-468`), rests one `Order` per side.
+- `OfiTaker`: `ofi_decide` (`:301-320`) → `market_take` (`:326-348`), always fills at touch (fill model irrelevant to it).
+- `RlMm`: `rl_decide` (`:382-411`) loads a linear-softmax `Policy` (`:147-191`) from a text weights file.
+
+**The resting order and fill scheduling** (`:194-248`):
+```rust
+struct Order { px: f64, active_ts: i64, fill_time: i64 }  // fill_time=i64::MAX =&gt; naive path
+fn schedule_fill_time(active_ts: i64, p_1s: f64, rng: &amp;mut Xor64) -&gt; i64  // :239
+```
+
+**Event loop** `run(...)` (`:486-576`) — streams `NpzEventReader`, filters `LOCAL_EVENT`, then per event:
+1. `if cfg.calibrated_fill { sim.settle_scheduled(now) }` (`:526-528`) — fires scheduled fills whose `fill_time &lt;= now`.
+2. Decision grid: `while now &gt; next_grid { requote/ofi_decide/rl_decide(next_grid) }` (`:534-541`).
+3. `match kind`: DEPTH/SNAPSHOT/BBO → `book.set_level`; CLEAR → `clear_side/clear_all`; TRADE → `settle_naive_trade` (naive path only) + latency trigger (`:543-567`).
+4. Track `last_mid`; final equity = `cash + position*last_mid` (`:573-574`).
+
+PnL accumulates through `fill_bid`/`fill_ask`/`market_take` (`:270-348`): `cash ∓= px*qty`, `cash -= fee`, optional `kernel.push` impact. `Stats` (`:210-219`) tracks fills/buys/sells/fees/cancelled.
+
+**Where the current calibrated fill is decided** — `make_order` (`:470-482`), the exact seam `true_fill.rs` would replace or run alongside:
+```rust
+let depth = self.book.qty_at_tick(side, self.book.px_to_tick(px));
+let queue_frac = depth / (depth + self.params.lot_size);   // ~1 behind real depth, 0 if empty
+let p1 = self.fill_model.p_fill(side, FillCriterion::Any, Horizon::S1, queue_frac);
+schedule_fill_time(active_ts, p1, &amp;mut self.rng)
+```
+This is the probabilistic/statistical `queue_frac` estimate. A true-fill mode would instead track the *actual* resting order IDs ahead at the quote price and settle deterministically — i.e. a new config flag (extend `struct Config` at `:202-208`, which currently has `calibrated_fill/calibrated_latency/impact`) and a new branch in `make_order`/`settle_*`. Note `Sim` holds one `bid: Option&lt;Order&gt;` and one `ask: Option&lt;Order&gt;` (`:261-262`); true FIFO needs the venue order IDs resting ahead at each quote tick, which the book does **not** currently supply (see §4).
+
+## 3. `core/src/bin/lobster_parity.rs` — book reconstruction
+
+`/Users/apple/HFT/hft-simlab/core/src/bin/lobster_parity.rs` replays the converted npz through `L2Book` (tick_size=1.0, lot_size=1.0, `:56`) and asserts the top-N matches LOBSTER's orderbook CSV row-for-row. It reads `order_id`-carrying events but **ignores order_id entirely** — it only calls `book.set_level(side, ev.px, ev.qty, ...)` (`:88`) and compares `book.top_n` against CSV columns (`:104-132`). Seed snapshot events build the initial book (`:71-74`); non-DEPTH events are skipped (`:79-81`).
+
+So it maintains **no per-order or per-price-level queue state** that `true_fill.rs` could reuse — it is purely an aggregate-book parity validator.
+
+## 4. The order book module — aggregate only, no order IDs
+
+`/Users/apple/HFT/hft-simlab/core/src/book.rs`. `L2Book` (`:49-64`) is strictly market-by-price:
+```rust
+pub struct L2Book {
+    tick_size, lot_size: f64,
+    bids: BTreeMap&lt;i64, f64&gt;,   // tick -&gt; aggregate qty
+    asks: BTreeMap&lt;i64, f64&gt;,
+    best_bid: Option&lt;i64&gt;, best_ask: Option&lt;i64&gt;,
+    last_ts, depth_updates, locked_updates, crossed_updates,
+}
+```
+Key methods: `set_level` (`:98`, absolute qty, zero deletes), `clear_side`/`clear_all` (`:169/192`), `qty_at_tick` (`:250`), `top_n` (`:261`), `best_bid/best_ask/mid/spread_ticks/state`. `enum Side { Bid, Ask }` (`:19-23`), `struct Level { px, qty }` (`:27-30`).
+
+**It tracks only aggregate price-level volume — no individual order IDs, no per-order queue positions.** `true_fill.rs` must build its own order-ID → (price, side, resting-size, arrival-order) index from scratch; it can reuse `px_to_tick`, `Side`, and the aggregate qty for cross-checks, but not queue tracking. This is the main build-vs-reuse answer: queue tracking is **new**. 12 unit tests here.
+
+## 5. The .npz reader — fields available to Rust
+
+`/Users/apple/HFT/hft-simlab/core/src/npz.rs` + `/Users/apple/HFT/hft-simlab/core/src/events.rs`. The streaming reader decodes 64-byte rows into:
+```rust
+#[repr(C, align(64))]
+pub struct Event {
+    pub ev: u64,       // packed kind (low byte) + BUY/SELL/EXCH/LOCAL attribute bits
+    pub exch_ts: i64, pub local_ts: i64,
+    pub px: f64, pub qty: f64,
+    pub order_id: u64, // L3 feeds only
+    pub ival: i64,     // "Reserved" per events.rs:48
+    pub fval: f64,     // "Reserved" per events.rs:50
+}
+```
+Expected dtype enforced at open (`npz.rs:31-32`): `ev,exch_ts,local_ts,px,qty,order_id,ival,fval`. Decoded at `npz.rs:213-222`. Helpers: `Event::kind()`, `is_buy/is_sell/is_local/is_exch` (`events.rs:53-79`). Event kinds (`events.rs:10-18`): `DEPTH_EVENT=1, TRADE_EVENT=2, DEPTH_CLEAR_EVENT=3, DEPTH_SNAPSHOT_EVENT=4, DEPTH_BBO_EVENT=5`. Side/attribute bits `BUY_EVENT=1&lt;&lt;29`, `SELL_EVENT=1&lt;&lt;28`, `EXCH=1&lt;&lt;31`, `LOCAL=1&lt;&lt;30`.
+
+**Critical for true_fill — what LOBSTER actually packs** (`/Users/apple/HFT/hft-simlab/scripts/p6_lobster_convert.py:154-177`). The `ival`/`fval` fields are "Reserved" for crypto but **carry L3 ground truth for LOBSTER**:
+- `order_id` = the LOBSTER order ID of the resting order affected (`:165,175`) — *"the resting order that was executed (L3 ground truth)"*.
+- `ival` = LOBSTER message **event type** (1=submission, 2=cancel, 3=delete, 4=visible execution, 5=hidden) (`:166,176`) — *"kept for P6.2 fill logic"*.
+- `fval` = *this message's own order size* (`:177`) — comment: *"per-order, for P6.2 FIFO"*.
+- `qty` = new aggregate level quantity; `px` = dollars×10000 (its own tick).
+- `--emit-trades` emits a `TRADE_EVENT` (aggressor side = opposite of LOBSTER direction) immediately before each type-4 visible-execution depth delta, same timestamp (`:154-168`).
+
+So `true_fill.rs` can reconstruct the FIFO queue per price level directly from the Rust `Event` stream: submission (ival=1) enqueues `order_id` with size `fval`; cancel/delete (2/3) removes it; execution (4) pops from the front — giving true queue position for a tracked simulated order. The `fval` "per-order FIFO" field was added specifically for this (labeled "P6.2").
+
+## 6. Test structure — "32 tests"
+
+33 `#[test]` functions total, which resolves exactly to the "32":
+- **32 lib unit tests** (what `cargo test --lib` reports): `book.rs` 12, `fill.rs` 6, `impact.rs` 7, `latency.rs` 5, `events.rs` 2.
+- **1 integration test**: `/Users/apple/HFT/hft-simlab/core/tests/replay_npz.rs` — `fixture_replays_to_expected_book`, streams `core/tests/fixtures/tiny.npz` through reader+book end to end.
+
+The binaries (`backtest.rs`, `fill_labeler.rs`, `lobster_parity.rs`, `lob_export.rs`, `replay.rs`, `latency_profiler.rs`) contain **no** `#[test]` blocks. A `true_fill.rs` module in `src/` should add `#[cfg(test)] mod tests` following the inline pattern of `book.rs`/`fill.rs`, and register itself in `/Users/apple/HFT/hft-simlab/core/src/lib.rs` (`:19-31`, `pub mod ...` + re-exports).
+
+## Bonus — existing per-order queue logic to study (not reuse directly)
+
+`/Users/apple/HFT/hft-simlab/core/src/bin/fill_labeler.rs` is the closest existing analog: it places *virtual* orders at queue fractions and tracks `queue_ahead_trade`/`queue_ahead_any` forward (`VirtualOrder`, `:40-146`), indexing active orders by `level_key = tick*2 + side_bit` in a `HashMap&lt;i64, Vec&lt;usize&gt;&gt;` (`:177,186`). But it tracks *synthetic* queue-ahead volume fractions, **not** real LOBSTER order IDs — it is the statistical-labeling counterpart to the true-fill ground truth you want to build. The `on_trade`/`on_depth`/`abandon` state-machine pattern (`:67-132`) and the by-level index are a good structural template for `true_fill.rs`'s real order-ID FIFO tracker.
+
+### Integration summary for `true_fill.rs`
+- Consume `Event.order_id` + `ival` (event type) + `fval` (per-order size) from the existing `NpzEventReader` — no reader changes needed.
+- Build a new per-price-level FIFO of `(order_id, remaining_size)`; the `L2Book` gives aggregate cross-checks and `px_to_tick`/`Side` but no queue state.
+- Plug into `backtest.rs` by adding a `Config`/`Strategy` flag and a deterministic settle path replacing the `queue_frac`→`p_fill`→`schedule_fill_time` seam in `make_order` (`backtest.rs:470-482`), reusing `fill_bid`/`fill_ask` for PnL so "PnL_real" lands in the same `Stats` ablation table.</result>
+<usage><subagent_tokens>93964</subagent_tokens><tool_uses>14</tool_uses><duration_ms>117009</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a80120fb9f40f387a</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-apple-HFT-hft-simlab/1fe966bb-b310-4fc8-bd8a-191baae46f95/tasks/a80120fb9f40f387a.output</output-file>
+<status>completed</status>
+<summary>Agent "Review pass 2: integration &amp; architecture" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I have enough to review. Findings below, ranked most severe first.
+
+## Decision on the standalone-vs-refactor fork
+
+**Recommendation: keep the standalone binary + isolated lib module. Do NOT refactor `backtest.rs`'s `Sim` into a shared crate.** Reasoning is in Finding 4; it is the right call, but the plan under-specifies the contract that makes it safe (Findings 1–3).
+
+---
+
+## Findings
+
+### 1. [BLOCKER] The stdout contract mixes two schemas in one stream — `pl.read_csv` on the whole stream will fail
+- **Problem:** The plan has the binary print per-fill CSV rows (`fill_ts,side,tick,...,cum_pnl_real`, 11 cols) *and* a final summary line (`pnl_real,pnl_naive,...`, 7 cols) to the **same stdout** (plan lines 112–116). The harness pattern it mirrors does `out = subprocess.run(...).stdout; df = pl.read_csv(io.StringIO(out))` on the *entire* stream (`run_ablation.py:61-62`). `backtest --csv` is parseable precisely because every stdout line shares one header/schema (`backtest.rs:688-695`). A trailing 7-column summary under an 11-column header makes Polars either error or coerce garbage.
+- **Fix:** Pick one: (a) emit per-fill rows to **stdout**, summary to **stderr** (then `read_csv(stdout)` is clean and `p6_true_fill.py` reads the summary separately); or (b) emit **only** per-fill rows and derive every summary scalar in Python (`pnl_real = last cum_pnl_real`, `in_window_frac = mean(in_window)`, etc.) — cleanest, and consistent with "the parquet is the source of truth." Do not interleave two schemas in one stream.
+- **Plan-blocker** for verification step 4 as written.
+
+### 2. [BLOCKER] "Identical quotes" is false for an at-touch maker once fills diverge — PnL_naive will not match unless two independent position states are tracked
+- **Problem:** The plan says the driver runs "the identical quotes through the naive trade-through rule... on the *same* quote sequence" (plan lines 100–104). But AtTouch quote *placement* is gated by position: `if self.position &lt; max_pos {place bid}` / `if self.position &gt; -max_pos {place ask}` (`backtest.rs:454-467`). The real-FIFO engine and the naive rule fill at different times, so their positions diverge, so at some grid step one path suppresses a side the other places. A single shared quote sequence cannot reproduce both `backtest --instrument equity` naive (whose clamp uses the *naive* position) and the real path simultaneously.
+- **Fix:** Treat it as two sims sharing only book state + grid clock: maintain independent `(cash, position)` for the naive accumulator and the real accumulator, and gate each side's placement against *its own* position. The AtTouch price (best_bid/best_ask) is shared; the placement decision and fill accounting are not. Rewrite the plan's "same quote sequence" prose accordingly.
+- **Plan-blocker** if implemented literally as one shared quote stream.
+
+### 3. [HIGH-VALUE REFINEMENT] Step 5 cross-check should assert EXACT equality, not `≈` — the naive path is fully deterministic, so this becomes a real regression guard that neutralizes the duplication risk
+- **Problem:** Verification step 5 says `pnl_naive ≈ naive row` (plan line 157). An approximate check barely tests the re-implementation. But backtest's naive config has `calibrated_fill:false, calibrated_latency:false` (`backtest.rs:680`), so it uses `ConstantLatency` (`backtest.rs:493`) and never calls `schedule_fill_time` — **no RNG touches the naive path**. It is bit-deterministic. So PnL_naive *can and should* be byte-identical to `backtest --instrument equity --quote-mode touch --grid-ms 1000` naive row.
+- **Fix:** Make step 5 an exact match (to the printed `{:.6}` precision) and treat any diff as a bug. That converts the drift risk of duplicating the AtTouch logic into a caught regression. To hit exact, the driver must replicate every deterministic seam:
+  - event filter `ev.ev &amp; LOCAL_EVENT == 0 → continue` (`backtest.rs:519`);
+  - grid init `now.div_euclid(grid_ns)*grid_ns + grid_ns` and the strict `while now &gt; next_grid` loop, with requote happening **before** the current event is applied to the book (`backtest.rs:531-541` precede the `match kind` at 543+);
+  - naive latency on `active_ts = now + 10ms` and gating `ts &gt;= o.active_ts &amp;&amp; px&lt;=/&gt;=o.px` (`backtest.rs:368-375`, `EQUITY.naive_latency_ns` = 10ms line 122);
+  - per-share fee sign: `cash -= fee` with `PerShare(-20)` a credit (`backtest.rs:273-276, 120`);
+  - EOD mark `cash + position*last_mid`, `last_mid` updated on every event with a valid `mid()` (`backtest.rs:568-574`);
+  - `price_scale=1e4` divide at print (`backtest.rs:694`).
+- **Refinement**, but do it — it is the cheapest insurance the plan has.
+
+### 4. [DECISION — confirm standalone] Refactoring into a shared `Sim`/`FillEngine` trait would endanger the byte-identical crypto path for almost no saving
+- **Evidence for standalone:** The committed crypto ablation must stay byte-reproducible — the `CRYPTO` preset exists *specifically* to be "byte-identical to the pre-parameterization consts so ... results*.parquet stays exactly reproducible" (`backtest.rs:92-93`), and `p4_ablation_figs.py` reads `results*.parquet` with a fixed schema/subject list (`p4_ablation_figs.py:33-38`). Any refactor of `Sim` (fill accounting, grid loop, requote) risks perturbing crypto output and breaking that guarantee. The shared surface is also tiny: AtTouch quoting is ~12 lines (`backtest.rs:433-467`), and the load-bearing new logic (per-order FIFO, partial fills, in-window flag, markout) is unique to `true_fill` and shares nothing with `Sim`. A `FillEngine` trait would abstract `fill_bid/fill_ask` (`backtest.rs:270-298`) — but those are 4-line cash/position/fee updates; extracting them buys nothing and forces `Sim` to change.
+- **Recommendation:** Standalone binary + isolated `true_fill.rs`, as the plan proposes (plan lines 52–62). The drift risk is real but small and is fully neutralized by Finding 3's exact cross-check. Keep the constants **copied** (the plan reuses EQUITY *values*, not the symbol — correct, since `EQUITY` is private to the bin and unimportable, plan line 61).
+- **Confirmation**, with the Finding-3 caveat attached.
+
+### 5. [REFINEMENT] Driver logic in the bin is untested; move the quoting + naive-settle loop into the lib so cargo test can cover it
+- **Problem:** The plan puts the FIFO engine + tests in `true_fill.rs` (lib) but the grid loop, quote placement, and naive-settle in `bin/true_fill.rs` (plan lines 52–58, 128–129). That matches crate convention — `backtest.rs` carries zero `#[cfg(test)]`, book.rs holds its tests (`book.rs:294`) — so bin-has-no-tests is correct. But it means the exact-match-critical driver code (Finding 2/3) has **no unit test**; only the end-to-end cross-check guards it.
+- **Fix:** Put a thin `step(event)` / `Driver` struct that owns the grid loop, dual-position quoting, and naive-settle into the **lib** module too, leaving the bin as pure npz→driver→CSV IO. Then a synthetic-event unit test (no npz needed — `L2Book::new` + hand-built events, exactly how book.rs tests work) can assert naive PnL on a tiny stream, and the FIFO cases the plan lists (step 1) stay in lib. Engine is already testable without the npz; extend that to the driver.
+- **Refinement.**
+
+### 6. [CONFIRMATION] Separate output for PnL_real is correct; do NOT reuse `fill_bid/fill_ask`
+- The Rust agent's suggestion to reuse `fill_bid/fill_ask` (`backtest.rs:270-298`) is not feasible without the refactor rejected in Finding 4 — they are private methods on a private `Sim` inside a bin. The true-FIFO output schema (per-fill partials, `in_window`, `markout_1s/10s`, `shares_ahead_at_place`) also does not fit the per-config `Stats` row (`fills,pnl,fees,end_pos,cancel`, `backtest.rs:688`), and folding it into `results*.parquet` would perturb the fixed schema that `p4_ablation_figs.py` consumes. A **separate** `experiments/data/p6/true_fill.parquet` (plan lines 116–119) is the right call given Step 5 owns the comparison. Mirror the *arithmetic* of `fill_bid/fill_ask` by copying ~4 lines (position ±qty, cash ∓px·qty, `cash -= fee`), not by sharing code.
+- **Confirmation.**
+
+### 7. [CONFIRMATION] Crypto path is safe
+- `lib.rs` change is purely additive (`pub mod true_fill;` alongside the existing list, `lib.rs:19-31`); no shared constant is mutated; constants are copied not imported. No path by which `backtest`'s crypto output changes. **Safe.**
+
+### 8. [MINOR] Book-seeding and trade/depth ordering must use backtest's kind-based path for BBO, not the FIFO book
+- The FIFO engine dispatches on `ival` (plan lines 70–82) while `backtest` feeds `L2Book` on event `kind()` (`DEPTH_SNAPSHOT_EVENT`/`TRADE_EVENT`, `backtest.rs:543-567`). For PnL to match backtest, BBO/mid must come from an `L2Book` driven by the **same kind-based path** (the plan says it reuses `L2Book` for BBO/mid — good, line 60), *not* reconstructed from the FIFO book, or mid will drift. Also the LOBSTER `ival==4` trade-before-depth pairing (plan lines 31–33, 80) means within one ts the `TRADE_EVENT` is seen before its `DEPTH_EVENT`; backtest's naive settle fires on the trade before the depth update is applied — replicate that intra-ts order. **Minor / implementation note.**
+
+---
+
+**Bottom line:** The architecture choice (standalone + isolated lib) is correct and protects the committed crypto results. Two items are true blockers as written — the mixed-schema stdout (Finding 1) and the "identical quotes" fallacy (Finding 2) — and Finding 3 (make the naive cross-check exact) is the move that turns the whole duplication concern from a risk into a tested invariant. None of these require abandoning the standalone design.</result>
+<usage><subagent_tokens>68375</subagent_tokens><tool_uses>8</tool_uses><duration_ms>162014</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a22dcbd23d25e8273</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-apple-HFT-hft-simlab/1fe966bb-b310-4fc8-bd8a-191baae46f95/tasks/a22dcbd23d25e8273.output</output-file>
+<status>completed</status>
+<summary>Agent "Review pass 1: FIFO algorithm correctness" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I have all the evidence I need. Here is my review.
+
+---
+
+# REVIEW PASS 1 — Algorithm Correctness: `true_fill.rs`
+
+I traced the converter's byte emission, the `ev`-bit layout, the existing replay/parity patterns, the `L2Book` semantics, and the LOBSTER type-code spec against the plan. The algorithm is mostly sound, but there are **two plan-blockers** — one of which would silently double-count executed volume, and one which makes the paper's load-bearing claim ("real vs naive on identical quotes") ill-defined as written.
+
+## Findings (most severe first)
+
+### 1. [BLOCKER] The "process each message once — filter on the same bit backtest uses" rule double-counts every `ival==4` execution
+The plan (plan line 70, 80) says to filter on the bit `backtest.rs:519` uses and then dispatch on `ival`. That bit is `LOCAL_EVENT` (`backtest.rs:519` `if ev.ev &amp; LOCAL_EVENT == 0 { continue; }`). But the converter sets **both** `EXCH_EVENT | LOCAL_EVENT` on *every* emitted row (`p6_lobster_convert.py:118, 160, 170`), so neither bit de-duplicates anything.
+
+Critically, a single `ival==4` message is emitted as **two** rows — a `TRADE_EVENT` *and* a `DEPTH_EVENT` — and the converter writes `ival = 4` on **both** (`p6_lobster_convert.py:166` and `:176`). So a `LOCAL_EVENT`-then-`match ival` driver hits the "consume `fval` from `id` / fill our order" branch **twice per visible execution**. That double-counts queue-ahead consumption and our own fills.
+
+`backtest.rs` only escapes this because it dispatches on `kind()` (`:543`), handling `DEPTH_EVENT` and `TRADE_EVENT` in separate arms. `lobster_parity.rs:79` does the same: `if ev.kind() != DEPTH_EVENT { continue; }` explicitly skips the paired trade so depth stays aligned 1:1 with messages.
+
+The per-order size the engine needs (`fval`) is written **only on the depth row** (`p6_lobster_convert.py:177`); the trade row leaves `fval` at its zeroed default (`:160-166` never set it) — consistent with the plan's own "0.0 on trade/seed rows" (plan line 37).
+
+**Fix:** The engine must gate on `kind()`, not on a bit, and run the FIFO `ival` dispatch **only on `kind()==DEPTH_EVENT`** (plus `DEPTH_SNAPSHOT_EVENT` for seed). The paired `TRADE_EVENT` must be ignored for queue mechanics (used only for the naive rule + markout clock). This also makes the plan's "trade-before-depth: drive queue-ahead from executions, never double-count the depth delta" (plan line 80) internally consistent — the execution size lives on the depth row via `fval`, so triggering on the depth event *is* driving from executions. The "process each message once" sentence in the plan is simply wrong for LOBSTER data and must be rewritten.
+
+### 2. [BLOCKER] "Identical quotes through both the naive and real rule in one pass" is not well-defined while quoting is position-gated
+`requote_params` only places a bid when `self.position &lt; max_pos` and an ask when `self.position &gt; -max_pos` (`backtest.rs:454, 461`), with `max_position=1000`, `lot_size=100` (`:115-116`) — i.e. the gate bites after 10 net lots on a side. Because the true-FIFO rule and the naive trade-through rule fill at **different times and in different amounts**, their running `position` diverges, so the side-suppression diverges, so the two rules no longer see the same quote sequence. That breaks both the paper's core framing ("real ≠ naive on *identical* quotes", plan line 103) and verification step 5 (naive row must match `backtest --instrument equity`, which gates on the *naive* position).
+
+**Fix:** Decide and document one of: (a) drive a single **position-independent** quote sequence (always quote both sides, or gate by a neutral shared counter) and run both fill rules against it — cleanest for a well-defined `g(naive)`; or (b) reproduce `backtest`'s naive-position gating exactly for the `PnL_naive` cross-check and state that `PnL_real` is measured on that same naive-gated sequence. Option (a) is the honest one for the gap metric. This must be resolved in the plan before implementation.
+
+### 3. [MODERATE] A hard `assert front==id` will panic on real data
+The plan proposes `assert front==id for observed orders as a FIFO self-check` (plan line 78). But reconstruction is **known-imperfect**: level-10 silent entries cause the first level-1 parity divergence at row 449 (plan line 48), and arbitrary-position cancels (`ival==3` can delete a mid-queue order) plus anon/observed interleaving mean the observed front will legitimately not equal an executed `id` in some cases. A hard assert aborts the entire day's run the first time this fires.
+
+**Fix:** Make it a counted diagnostic (increment a `fifo_violations` counter, optionally warn under `--trace-quote`), never a panic. Fold the count into the honest in-window-completeness report rather than crashing.
+
+### 4. [MODERATE] `seed_anon` can go negative; `shares_ahead` must be clamped
+The converter clamps its *own* aggregate at zero for deep pre-open cancels (`p6_lobster_convert.py:138` `if new_q &lt; 0: new_q = 0`, `n_clamped`), but the plan's `seed_anon` bucket is an independent structure (plan line 68). An unknown-`id` `ival==2/3/4` for a silent order deeper than the level-10 seed decrements a `seed_anon` value that was never credited → underflow below zero. If left unclamped, the `shares_ahead == Σremaining + seed_anon` cross-check (plan line 90-91) corrupts and our fill timing drifts arbitrarily.
+
+**Fix:** Clamp `seed_anon[level]` at `0` on every decrement (mirroring converter `:138`) and count underflows into the contamination metric; likewise clamp our per-quote `shares_ahead` at `0`.
+
+### 5. [MODERATE] Anon contamination makes some fills *optimistic*, contradicting the "conservative zero-latency" claim
+The plan asserts `PnL_real` is "conservative (we fill strictly after real shares ahead are consumed)" (plan line 100). That holds only for fully-observed queues. When seeded/silent shares are under-counted (the level-10 truncation), `shares_ahead` reaches 0 too early and our order fills *before* the true ahead shares drain — an **optimistic** error, not conservative. The `in_window` flag (`!ahead_had_anon &amp;&amp; all consumed-ahead observed`, plan line 96) is the correct honesty mechanism, but the headline number must respect it.
+
+**Fix:** State explicitly that the headline `PnL_real` is computed over `in_window` fills only (or report both in-window and all-fills `PnL_real`), and soften the "conservative" wording to "conservative on in-window fills." Otherwise the summary `pnl_real` silently mixes optimistic contaminated fills.
+
+### 6. [MINOR] Loop-order / latency parity with `backtest` is required for the step-5 cross-check
+`backtest.rs:526-567` runs a fixed order per event: settle-scheduled → `while now &gt; next_grid { requote }` (grid aligned via `div_euclid`, `:531-532`) → apply event → update `last_mid`. The naive fill also respects entry latency via `ts &gt;= o.active_ts` with `active_ts = now + latency.entry_ns` (`:368, 428`, `naive_latency_ns = 10ms`, `:122`). If the `true_fill` driver reorders these or omits the entry latency on the naive path, verification step 5 will diverge even when the fill logic is correct.
+
+**Fix:** Mirror `backtest`'s exact loop order, grid alignment, and `naive_latency_ns` entry latency on the naive path.
+
+### 7. [MINOR] `ival==5` hidden rows are emitted as no-op DEPTH rows and must be skipped by the `ival` check
+Contrary to a casual reading, type-5 is **not** absent from the stream: the converter falls through and still emits a `DEPTH_EVENT` with unchanged `qty`, `ival=5`, and `fval=size` (`p6_lobster_convert.py:145` comment + `:170-177` unconditional emit). If the engine ever consumes based on `fval`/`order_id` before checking `ival`, it will wrongly consume a hidden-exec size from the visible queue. The plan's "ignore for queue" (plan line 83) is correct — just ensure the `ival==5` guard precedes any consumption. (Type-7 halt is absent from the sample but would carry `order_id==0`; add a skip for robustness.)
+
+### 8. [MINOR] `ahead_ids` set hygiene and partial-cancel accounting are otherwise correct
+The snapshot-set approach (plan line 91) correctly excludes later `ival==1` submits (they join behind us and are never in the set), and decrementing `shares_ahead` by `fval` on an ahead order's `ival==2` partial cancel while keeping the `id` in the queue is consistent with `qty_at_tick` aggregate. One cleanup: when an ahead order is *fully* removed by `ival==2/3`, drop its `id` from `ahead_ids` so a stray later reference can't double-decrement. Harmless in practice (LOBSTER won't reference a deleted id) but worth doing.
+
+### 9. [MINOR] Markout edge cases
+Single-pass `VecDeque` is fine. Confirm: (a) record the markout mid at the **first event with `ts ≥ fill_ts+τ`**, not at the fill event; (b) if the book is one-sided at that instant (`mid()` is `None`, `book.rs:222`), carry the last known mid rather than skipping; (c) sign = `+1` buy / `−1` sell per plan line 109; (d) EOD flush → `NaN`. Price scaling: `px` is dollars×1e4 and `tick_size=1.0` so `px_to_tick(px)==round(px)` (`book.rs:87-89`), and markout/PnL must divide by `price_scale=1e4` (`EQUITY`, `backtest.rs:118`) — consistent with the plan.
+
+## Units sanity (confirmed OK)
+`Fee::PerShare(-20.0)` with `charge = c*qty` (`backtest.rs:61`) gives `-20*shares` in LOBSTER price units; `cash -= fee` credits it (`fill_bid:274-275`); `/price_scale 1e4` → `$0.0020/share` rebate. Reusing the `EQUITY` constant *values* and dividing by `price_scale` is correct. `fill_bid/fill_ask` book `cash ∓= px*qty` in (dollars×1e4×shares), netted to dollars at `/1e4` — consistent for `PnL_real`.
+
+## Bottom line
+Findings **1 and 2 are plan-blockers** — #1 silently double-counts executed volume (the single most dangerous bug, it would corrupt every fill), and #2 leaves the paper's central "identical quotes" comparison undefined. #3-#5 are correctness refinements that must land before the numbers are trusted (panics on real data; anon under/overflow; optimistic-vs-conservative honesty). #6-#9 are implementation guardrails for the cross-check and markout. None of these invalidate the overall FIFO-replay design — the per-order queue reconstruction from `order_id`/`ival`/`fval` is the right approach and the data carries what it needs.
+
+Relevant evidence files (all absolute):
+- `/Users/apple/HFT/hft-simlab/scripts/p6_lobster_convert.py` (lines 118, 138, 145, 154-178)
+- `/Users/apple/HFT/hft-simlab/core/src/events.rs` (lines 21-27, 56-78)
+- `/Users/apple/HFT/hft-simlab/core/src/bin/backtest.rs` (lines 54-64, 112-123, 270-298, 364-377, 420-467, 519-567)
+- `/Users/apple/HFT/hft-simlab/core/src/bin/lobster_parity.rs` (lines 66-88)
+- `/Users/apple/HFT/hft-simlab/core/src/bin/fill_labeler.rs` (lines 186, 243-293)
+- `/Users/apple/HFT/hft-simlab/core/src/book.rs` (lines 87-89, 222-256)
+- `/Users/apple/HFT/hft-simlab/data/lobster_sample/LOBSTER_SampleFiles_ReadMe.txt` (lines 48-73, 107-131)</result>
+<usage><subagent_tokens>83486</subagent_tokens><tool_uses>14</tool_uses><duration_ms>261326</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a148623491a21980d</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-apple-HFT-hft-simlab/1fe966bb-b310-4fc8-bd8a-191baae46f95/tasks/a148623491a21980d.output</output-file>
+<status>completed</status>
+<summary>Agent "Review pass 3: research validity &amp; workflow" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I have enough to report. Key code facts confirmed: `backtest.rs:122` sets equity `naive_latency_ns = 10_000_000` (10 ms, not zero); `settle_naive_trade` at `backtest.rs:365`; `QuoteMode::AtTouch` exists; the raw LOBSTER message CSV is `data/lobster_sample/AAPL_2012-06-21_34200000_57600000_message_10.csv`; FIGURES.md tops out at FIG-10 with no L3/anchor spec yet.
+
+# Review Pass 3 — Research validity + workflow compliance
+
+Verdict: the plan is workflow-compliant and the FIFO mechanism does structurally escape the §4 identity — but it has **two plan-blockers** (one scientific, one figure-track) and three sub-blockers that, left unfixed, risk producing "a number that looks independent but isn't," exactly the failure mode you flagged.
+
+## Findings (ranked, most severe first)
+
+### 1. BLOCKER (scientific, finding #1+#2 intersect): the clean subsample is selection-biased toward where real ≈ naive
+This is the make-or-break risk and the plan does not neutralize it.
+
+- True-FIFO differs from naive *only* when there is real queue ahead: if `shares_ahead ≈ 0` our order fills on the first execution at our level = a trade-through = the naive rule (degeneracy returns). The plan relies on the seed snapshot + resting depth to keep `shares_ahead &gt; 0` at the touch (plan:90), which is reasonable.
+- But the seed snapshot and silent-entry orders are *anonymous* (`seed_anon`, plan:46,68), and `in_window = !ahead_had_anon &amp;&amp; all-ahead-observed` (plan:97). Early in the day **every** level carries seed shares, so the fills with the **largest** queue ahead — where real diverges **most** from naive — are precisely the ones flagged `in_window = false`. The `in_window`-clean fills are disproportionately late-day, small-observed-queue situations where **real ≈ naive**. Entry 23 confirms the first level-1 divergence is already at row 449 (JOURNAL ~line 2369 / Entry 20), i.e. contamination starts almost immediately.
+- Consequence: the honest `in_window`-only `PnL_real` can look near-degenerate while the headline full-sample `PnL_real` rests on contaminated fills. Verification #3 only checks `in_window_frac` "reported (&lt;1)" (plan:154) — no floor, no contingency, and the plan never says whether `PnL_real` is computed over all fills or in-window-only.
+- **Fix (required):** log and report `PnL_real` computed **both** over all fills **and** over in-window-only fills (the per-fill `in_window` flag is already logged, so Step 5 *can* subset — but Step 4 must name this as the headline-vs-clean comparison and state an honesty gate). §6 prose and Entry 24 must state the **direction** of the selection bias (clean fills skew to small-queue → conservative toward "no difference"), so a small clean gap is not mistaken for degeneracy. If `in_window_frac` is tiny, say so and treat the clean anchor as low-power — do not bury it.
+
+### 2. BLOCKER (figure-track, finding #4): per-fill `PnL_naive` is not logged, so Step 5's naive-vs-real block bootstrap must re-run
+- Step 5 (path-b:201-202) computes `g(naive)=|PnL_naive − PnL_real|` with a **block bootstrap over disjoint time blocks** (fills are serially correlated). That needs the naive fills **time-stamped, per-fill**, aligned into blocks.
+- The plan logs the full per-fill stream for the **real** arm, but `pnl_naive` appears **only as a scalar on the summary line** (plan:114). The naive arm fills on a *different* event set (trade-throughs) than the real arm, so a scalar cannot be re-blocked. Step 5 would have to re-run the binary → violates the figure-track "never re-run experiments for plotting" rule (FIGURES.md:183, CLAUDE.md figure track).
+- **Fix (required):** emit a per-fill naive stream too (naive `fill_ts, side, tick, price, shares, pnl_contribution`), into the same parquet (or a sibling `true_fill_naive.parquet`), so Step 5 blocks both arms without re-running.
+
+### 3. SUB-BLOCKER (finding #1 cleanliness): latency asymmetry confounds the real-vs-naive gap
+- The plan runs the naive arm at "constant naive latency (`EQUITY.naive_latency_ns`)" (plan:86) — that constant is **10 ms** (`backtest.rs:122`), while `PnL_real` is **zero-latency** (plan:100). So "real ≠ naive by X on identical quotes" conflates queue position with a 10 ms latency difference — it is not a clean isolation of the §4 escape (which is about queue ground truth, not latency).
+- This also collides with cross-check #5: to match `backtest --instrument equity` you need the 10 ms naive, but to isolate the queue effect you want 0 ms naive.
+- **Fix:** run a **zero-latency** naive arm for the clean queue-isolation comparison (the headline Step-4 claim), and keep a separate 10 ms arm only for the backtest cross-check — or explicitly state and bound the latency component of the gap. Do not let a latency artifact masquerade as the independence result.
+
+### 4. SUB-BLOCKER (manual test, finding #5): `--trace-quote` is only hand-traceable for an in-window quote, and the time units don't line up
+- PLAN P6.2 requires "a known passive order's fills match a hand-traced message log, row-for-row" (PLAN.md:~187). But a quote whose queue-ahead is `seed_anon` (anonymous seed / silent-entry) has **no counterpart rows** in `AAPL_..._message_10.csv` — those shares were never submitted in the window. For early-day quotes (what a user will naively pick) the trace shows "seed_anon ahead = N" with nothing to match → the row-for-row test is impossible.
+- Unit mismatch: LOBSTER message-file times are **seconds-since-midnight (decimal)**; the npz `exch_ts` is **ns-since-midnight** (plan:40). The trace dumps `ts` in ns — the user must convert by hand to match the CSV.
+- **Fix:** have `--trace-quote` auto-select (or let the user filter to) an `in_window` quote, print the trace in the CSV's native seconds, and clearly separate anonymous-seed consumption from observed-order (order_id) consumption so the observed part is the row-for-row check. Make the manual-test instruction in the plan point the user at an in-window order specifically.
+
+### 5. REFINEMENT (honesty framing, finding #1): the pass/fail gate is mis-stated
+- Verification #3 makes `pnl_real ≠ pnl_naive` the success criterion (plan:153-154). But the real escape from §4 is **structural**: `g(naive)` is now a *measurement* produced by an independent rule, not an identity `= 0` by construction (contrast DRAFT §4, "`g(naive)=0` by construction"). Even a small measured gap is a valid result. Making ≠ a gate risks the step "failing" when it is scientifically fine, and invites pressure to produce a difference.
+- The PLAN.md honesty rail already says "report it either way" (path-b:245-247) but that is scoped to Step 5's gap *direction*; nothing says it for Step 4's real-vs-naive magnitude.
+- Also: the plan calls `PnL_real` "conservative" (plan:100) without defining the bias direction (zero-latency join = optimistic on joining; fill-only-after-full-queue-consumption = pessimistic on fill timing — net sign is not obvious).
+- **Fix:** reframe #3 to "report `g(naive)` whichever way it lands; it is now measured, not definitional." Entry 24 / §6 must state this and define the conservatism direction explicitly.
+
+### 6. REFINEMENT (figure-track completeness): assign the new FIG a number and spec the logged columns
+- Confirmed there is **no L3/anchor figure in FIGURES.md** (highest is FIG-10, "Dataset stylized-facts"). The plan correctly adds one (plan:134) but does not assign a number (should be **FIG-11**) and the FIG-spec must enumerate the exact logged fields — tie it to finding #2 (include the naive per-fill stream in the "data each phase must LOG" line, per FIGURES.md production rules).
+
+### 7. REFINEMENT (scope/overclaim, finding #7): Step 4 substantiates the escape *mechanism*, not the anchor *result*
+- Context line 17-18 says Step 4 "substantiates contribution #4 ('one properly reconstructed L3 equity anchor')." Contribution #4 is the anchor *result* (DRAFT §1.4), which is Step 5 (gap decomposition + CIs + figure). Step 4 substantiates the **feasibility of the escape** (an independent `PnL_real` exists and differs from naive). The Step-4/Step-5 split is otherwise correct and Step 4 is meaningful standalone; keep §6 prose **methods-only** (matches the current DRAFT §6 v0 "mechanics; results follow"). Minor wording fix so Entry 24 doesn't claim the anchor result early.
+
+## Compliance that checks out (no action)
+- **Deliverables in one session (finding #3):** all five present — code (`true_fill.rs` + bin), JOURNAL Entry 24 (first-principles theory + Harris/Bouchaud + arXiv 2403.02572 cite + how `order_id`/`ival`/`fval` drive it, plan:137-145), DRAFT §6 methods, FIGURES.md FIG-spec, and status sync (README table + PLAN current-status), plan:127-135. Matches CLAUDE.md non-negotiable workflow.
+- **Entry numbering:** plan correctly uses **Entry 24** (Step 3 = Entry 23 per JOURNAL ~line 2369), overriding the authoritative spec's stale "Entry 21 (pt 2)" (path-b:192). Good catch to carry forward.
+- **paper_clean.md:** correctly *not* touched — §-by-§ sync is deferred to Step 6 (the accepted interim state, Entry 22). Not a gap.
+- **Prerequisite gate (finding #6):** blocking Step 4 on the Step-3 commit is right (CLAUDE.md "wait for the user's manual test"). Commit message `feat(p6.2): …`, explicit paths, **no Claude attribution** is faithful to PLAN.md protocol (path-b:128-136) and `~/.claude/CLAUDE.md`. Note: this project's CLAUDE.md attribution rule overrides this conversation's top-of-thread attribution reminder (the reminder itself concedes the user's own instructions take precedence) — so any commit/PR here carries **no** Claude co-author or "Generated with" line. One nit: enumerate the 9 Step-3 paths to stage in the plan rather than only referencing Entry 23.
+
+## Bottom line
+Fix #1 and #2 before implementation (plan-blockers). Resolve #3-#4 during implementation (they decide whether the independence claim and the PLAN-mandated manual test are real). #5-#7 are framing/compliance tidy-ups. The architecture does escape the §4 identity — but the publication pivot's credibility lives or dies on #1: report the clean (in-window) `PnL_real` alongside the full-sample one and state the selection-bias direction, or the "anchor" is a headline number propped up by fills you admit you can't verify.</result>
+<usage><subagent_tokens>70291</subagent_tokens><tool_uses>12</tool_uses><duration_ms>237178</duration_ms></usage>
+</task-notification>
