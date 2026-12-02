@@ -14,12 +14,27 @@ that gap, by how much. The measurement itself is the publishable research contri
 > **Step 1** (ablation hardening + figures) is COMPLETE/COMMITTED/TESTED — 100-seed sweep on disk
 > (`results.parquet`/`results_dayB.parquet` grid 1000 + `results_gridsweep.parquet`; **do NOT re-run —
 > ~1.5–2 h**); FIG-9/FIG-9b/TAB-1 rendered; `feat(p4)` b537f54 + `docs(p4)` 046bd63.
-> **Step 2** (reframe + claims-audit, pure writing) is COMPLETE — retitled to *"Which Backtest
-> Assumption Costs You Most?"*; abstract/§1 reframed to the four contributions; the fill-model prose
-> (§3.2/§3.5/§2) audited down to the shipped **P(fill | side, queue fraction)** single-1 s memoryless
-> model (no spread/vol/OFI state vector); L2 no-go promoted to a named §4 result; §3.6 INTC/zero-cost
-> fixed; `paper_clean.md` reframed; Entry 22 written. **Resume at Step 3** (L3 part 1: equity-correct
-> parameterized backtest + LOBSTER converter fix) per the plan file.
+> **Step 2** (reframe + claims-audit, pure writing) is COMPLETE/COMMITTED (`1bf21e8`) — retitled to
+> *"Which Backtest Assumption Costs You Most?"*; abstract/§1 reframed to the four contributions;
+> fill-model prose audited to the shipped **P(fill | side, queue fraction)** single-1 s memoryless
+> model; L2 no-go promoted to a named §4 result; Entry 22.
+> **Step 3** (L3 part 1: equity-correct parameterized backtest + LOBSTER converter) is COMPLETE,
+> pending the user's manual test — `scripts/p6_lobster_convert.py` now emits trades (visible
+> `ival==4`, aggressor = opposite of direction) + per-order `fval`; `backtest.rs` is parameterized
+> (`--instrument crypto|equity`, `Fee::{Rate,PerShare}` for the 2012 NASDAQ rebate, at-the-touch
+> quoting, $-scaled PnL) with crypto byte-identical to the committed parquet; `--fill-table` runtime
+> loader added (`fill.rs` + p25 `--emit-runtime`). 32 cargo tests pass; naive AAPL books ~4.4k fills
+> and a dollar PnL; Entry 23.
+> **⚠ Step 3 is UNCOMMITTED on disk (9 modified files) pending the user's manual test.** On resume:
+> if the user confirms the test, commit with `feat(p6.2): equity-correct parameterized backtest +
+> LOBSTER trades` (explicit paths: `core/src/bin/backtest.rs core/src/fill.rs
+> core/src/bin/lobster_parity.rs scripts/p6_lobster_convert.py scripts/p25_gen_fill_tables.py
+> docs/JOURNAL.md paper/DRAFT.md PLAN.md README.md`; **no Claude attribution**), then **Step 4**
+> (`true_fill.rs`, order-ID FIFO). Manual test:
+> `./core/target/release/backtest data/aapl_2012-06-21.npz --instrument equity --strategy mm
+> --quote-mode touch --seed 1` → naive row shows ~4.4k non-zero fills, a USD PnL (≈ −$13.6k), and a
+> negative `fees` (rebate credit). `data/aapl_2012-06-21.npz` is regenerable via the converter
+> command in JOURNAL Entry 23 (gitignored). Crypto numbers are byte-identical to `results.parquet`.
 
 **Working protocol (non-negotiable):**
 1. Claude implements a step.

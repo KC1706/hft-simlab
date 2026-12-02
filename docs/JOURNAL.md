@@ -2365,4 +2365,120 @@ significance on one held-out day, and the bps headline. Check the **§4 L2 no-go
 result and that the title reads right. Confirm before Step 3 (the L3 converter + equity backtest).
 
 ---
-*(Next entry: Step 3 — L3 part 1: equity-correct parameterized backtest + LOBSTER converter fix.)*
+
+## Entry 23 — Step 3 (P6.2 pt 1): the simulator learns to speak equities (2026-12-02)
+
+The L3 anchor needs the backtest to run on NASDAQ AAPL (LOBSTER), not just crypto. This step did the
+unglamorous-but-load-bearing work: make the LOBSTER feed carry trades + per-order sizes, and turn the
+crypto-hard-wired backtest into one parameterized binary that runs either instrument. No new science
+yet (fill re-calibration and the anchor comparison are Steps 4–5) — but by the end a *naive*
+at-the-touch maker runs on AAPL and books a sensible dollar PnL with real maker rebates.
+
+### 1. Why the LOBSTER feed needed trades at all (and the aggressor-side trap)
+Our naive fill rule is "a resting order fills only when a real trade prints through its price"
+(`settle_naive_trade`, backtest.rs). But the P6.1 converter emitted *only* DEPTH events — it turned
+each LOBSTER message into a level-quantity update and threw the execution's trade-ness away. So a
+naive AAPL run would have filled **nothing**. Fixed in `scripts/p6_lobster_convert.py` with
+`--emit-trades`: every LOBSTER **visible execution** (message type `ival==4`) now also emits a
+`TRADE_EVENT`, sequenced *before* the depth delta it causes (the trade-before-depth invariant from
+`p0_convert.py`, so the queue isn't double-decremented).
+
+The subtle part is the **aggressor side**, and it is a classic sign trap. LOBSTER's `direction`
+column is the side of the *resting limit order that got executed*, not the side of the incoming
+order. `direction == -1` means a resting **sell**-limit (an ask) was hit — so the **aggressor
+bought** → `BUY_EVENT`. `direction == +1` means a resting bid was hit → the aggressor **sold** →
+`SELL_EVENT`. The trade's side is therefore the *opposite* of `direction`. Get this backwards and
+every adverse-selection sign in the paper silently inverts, so the converter now carries an
+`assert aggressor_bit != side_bit` on every emitted trade. Hidden executions (`ival==5`) are
+deliberately **excluded** — they don't touch the visible book and a top-of-book maker never
+interacts with them. (Theory: Harris, *Trading & Exchanges*, ch. on order types & matching — a
+"trade" is an event between an aggressor and resting liquidity; the tape reports the transaction,
+and which side was passive is exactly what `direction` encodes. Bouchaud *TQP* §3 on the
+sign/response conventions.)
+
+I also started storing each message's **own order size in `fval`** (while `qty` stays the aggregate
+level quantity). Step 3 doesn't use it, but Step 4's true order-ID FIFO book is rebuilt from exactly
+these per-order sizes — logging it now (vs re-converting later) follows the figure/data-track rule.
+
+**Parity check hardening.** Interleaving trades broke `lobster_parity.rs` at first: its orderbook-row
+advance sat *outside* the `if kind()==DEPTH_EVENT` guard, so each trade consumed a row with no book
+update and desynchronized everything. Fixed with one guard — skip any non-DEPTH event before
+consuming a row — which makes parity trade-agnostic. Verified non-regressing: the trades file and a
+no-trades file give **identical** mismatch counts (369,668 at level 1, 400,271 at level 10). And a
+reminder from Entry 20: those counts are **not** a bug and **never were zero** — level-10 LOBSTER has
+silent-entry orders (an order resting deeper than level 10 has no submission message, so it appears
+in the orderbook file with nothing to replay). The engine is correct *wherever the local stream is
+complete*; the first level-1 divergence is row 449 (order 13419503, Entry 20's exact case). So the
+right regression gate here is "parity unchanged from the Entry-20 baseline," which holds — not the
+stale PLAN.md "0 mismatches," which is unachievable on depth-limited data for reasons outside our
+code.
+
+### 2. One binary, two instruments: the `Params` struct
+`core/src/bin/backtest.rs` was a tower of crypto `const`s (TICK 0.1, qty 0.001 BTC, MAKER_FEE 2 bps,
+…). They are now a `Params` struct with two presets selected by `--instrument {crypto|equity}`
+(default crypto) plus per-flag overrides. The non-negotiable constraint: **crypto behaviour must be
+byte-identical**, because the committed 100-seed P4 ablation (`results*.parquet`) must stay
+reproducible. Verified — the mm/half-spread-20/seed-1 cell reproduces the committed parquet exactly
+to 6 dp on every column (pnl −62.621206, −60.286338, −62.560513, −63.277133; fees/fills/… all match).
+
+Two things an equity needs that crypto hid by coincidence:
+- **Two tick concepts.** The crypto code used one `TICK_SIZE` for both the *book* granularity and the
+  *quoting* granularity because for BTCUSDT they're both 0.1. For AAPL they differ: the book tick
+  must be **1.0** (each integer LOBSTER price — dollars×10000 — is its own level, matching the
+  converter and the P6.1 parity), while the strategy quotes in **pennies = 100** price-integer units.
+  `Params` now carries `book_tick_size` (→ `L2Book::new`) and `quote_tick` separately. Conflating
+  them would have silently corrupted either the book reconstruction or the quoting.
+- **Fees are a different *kind* of quantity.** Crypto charges a *fraction of notional* (2 bps);
+  equities charge a *per-share* amount, and for a maker adding displayed liquidity it is a **rebate**
+  — you get *paid*. That flips the sign of the fee term. Modeled as `enum Fee { Rate(f64),
+  PerShare(f64) }` whose `charge()` returns a signed cash cost; the equity maker is `PerShare(-20.0)`
+  (a +$0.0020/share rebate in the ×10000 price units), the taker `PerShare(+30.0)` (−$0.0030/share) —
+  the **2012 NASDAQ displayed-liquidity schedule** (user's choice; all overridable via
+  `--maker-fee/--taker-fee`). Consequence worth stating: the `fees` column is now *net of rebates*
+  and legitimately **negative** for equity — harmless, since the crypto bps-headline pipeline
+  (notional = fees/0.0002, Entry 21) only ever runs on crypto Rate-model fees.
+
+**At-the-touch quoting.** A ±60-tick mid-offset maker is nonsense in a one-penny market, so
+`QuoteMode::AtTouch` (the equity default) rests the bid at best-bid and the ask at best-ask (join the
+queue); position-cap side-dropping replaces price skew. `MidOffset` keeps crypto's exact logic.
+**Dollar reporting:** cash/PnL/fees are divided by `price_scale` (10000 for equity) so output is in
+real USD; the banner names the currency and flags the net-fee sign.
+
+### 3. Fill tables at runtime (`--fill-table`), without a JSON dep
+Step 5 will calibrate an *AAPL* fill curve that must coexist with the crypto one. The core crate is
+zero-dep beyond flate2 (no serde), and we already load the RL policy from a flat whitespace text
+file — so `CalibratedFillModel::from_file` reads the same flat format: a `fill_tables_v1` tag, `N`,
+then the 12 curves × 101 floats in the canonical KEYS order. `scripts/p25_gen_fill_tables.py` grew an
+`--emit-runtime <out.txt>` mode to produce it from any per-asset `fill_model.json`. Default (no flag)
+still uses the compiled-in `const` crypto tables, so nothing changes unless asked. Verified by
+round-trip: emitting the crypto table and loading it via `--fill-table` reproduces the const-table
+`+fill` run bit-for-bit. Step 3 does **not** ship an AAPL fill table — a naive run never calls
+`p_fill` — so the loader is landed but idle until Step 5.
+
+### Files
+`scripts/p6_lobster_convert.py` (trades + per-order `fval` + side assert), `core/src/bin/backtest.rs`
+(`Params`/`Fee`/`QuoteMode` + presets + CLI overrides + at-touch + $ reporting + `--fill-table`),
+`core/src/fill.rs` (`from_file` + loaded-vs-const curve selection), `core/src/bin/lobster_parity.rs`
+(skip non-depth events), `scripts/p25_gen_fill_tables.py` (`--emit-runtime`),
+`data/aapl_2012-06-21.npz` (re-converted with `--emit-trades`, gitignored).
+
+### Manual test for the user
+Run:
+```
+cd core && cargo test                                   # 32 tests pass
+.venv/bin/python scripts/p6_lobster_convert.py --emit-trades \
+    --message data/lobster_sample/AAPL_2012-06-21_34200000_57600000_message_10.csv \
+    --orderbook data/lobster_sample/AAPL_2012-06-21_34200000_57600000_orderbook_10.csv \
+    --out data/aapl_2012-06-21.npz                       # ~23.7k trades emitted
+./core/target/release/backtest data/aapl_2012-06-21.npz --instrument equity --strategy mm --quote-mode touch --seed 1
+```
+Expect: the **naive** row shows **non-zero** buys and sells (~4.4k fills), a **dollar** PnL, and a
+**negative** `fees` figure (the maker rebate is a credit). The headline number is ≈ −$13.6k ≈
+−$3/fill ≈ −3¢/share of adverse selection for an uninformed penny-wide maker — small per share, real
+in aggregate. (The `+fill` rows use the *crypto* fill curve as a placeholder and are meaningless for
+AAPL until Step 5 calibrates its own; ignore them for now.) Crypto is unchanged: re-run any committed
+ablation cell and it matches `results.parquet` exactly. **Confirm before Step 4** (`true_fill.rs`,
+the order-ID FIFO reconstruction).
+
+---
+*(Next entry: Step 4 — L3 part 2: true order-ID FIFO fills, the independent PnL_real.)*

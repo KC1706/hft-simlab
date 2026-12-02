@@ -451,8 +451,32 @@ strategies' small negative PnL bases), is significant across seeds for every mak
 zero for takers — so a backtest's realism budget should be spent where the strategy actually
 interacts with the book.*
 
-## 6. Limitations & Conclusion ◻
-- Crypto-L2-only validation; single-venue; inference-based fill ground truth — be loud about
+## 6. The L3 equity anchor (NASDAQ AAPL) ◐ — *the escape from the L2 no-go* — [FIG to come, Step 5]
+
+> **Draft prose (v0, 2026-12-02 — equity mechanics; results follow in a later revision):**
+> The L2 no-go of §4 is a statement about the *data*, not the simulator: where an independent fill
+> ground truth exists, the fill model *can* be validated. Message-level **L3** data provides it. We
+> use the free LOBSTER sample for NASDAQ **AAPL on 2012-06-21** (level-10 ITCH reconstruction),
+> re-using the identical Rust book, replay and backtest — only the data adapter and a set of
+> instrument parameters change. Three equity mechanics matter and are set from first principles,
+> not inherited from the crypto configuration. (i) *Prices and ticks:* LOBSTER prices are integer
+> dollars×10⁴, so each integer is its own book level and the strategy's quoting granularity is a
+> **penny** (10⁴ units); PnL is reported in dollars by dividing by that scale. (ii) *Size:* orders
+> are **100-share** lots with a bounded inventory. (iii) *Fees:* unlike the crypto bps-of-notional
+> fee, the 2012 NASDAQ maker–taker schedule pays a **per-share rebate** for displayed liquidity
+> (maker +$0.0020/share, a credit; taker −$0.0030/share), which we model with the correct sign. The
+> probe is an **at-the-touch** maker — it rests at the best bid/offer rather than quoting a wide
+> mid-offset, appropriate for a one-penny-spread stock. Trades are reconstructed from LOBSTER
+> visible executions only (hidden executions are excluded as they do not interact with a
+> top-of-book maker), with the aggressor side taken as the opposite of the executed resting order's
+> side. A naive run (fills only on a real trade-through, zero-latency) establishes the baseline on
+> which §6's anchor comparison — naive vs calibrated-fill vs the true order-ID FIFO fills — is
+> built. *(The anchor result and figure are produced in the following step; this subsection records
+> the mechanics so they are stated before the numbers.)*
+
+## 7. Limitations & Conclusion ◻
+- Crypto-L2-only validation for the sensitivity study; single-venue; the L3 anchor is a single
+  equity day with level-10 truncation (a measured in-window-completeness bound) — be loud about
   these, reviewers respect it.
 - **Future work (fill model):** the shipped fill model conditions on side and queue fraction only,
   at a single 1 s horizon applied as a memoryless hazard. Conditioning the fill surface on richer

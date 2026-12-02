@@ -48,9 +48,10 @@ import numpy as np
 
 # Event-kind + attribute-bit constants (must match core/src/events.rs).
 DEPTH_EVENT = 1
+TRADE_EVENT = 2
 DEPTH_SNAPSHOT_EVENT = 4
-BUY_EVENT = 1 << 29   # bid side
-SELL_EVENT = 1 << 28  # ask side
+BUY_EVENT = 1 << 29   # bid side / buyer-initiated trade
+SELL_EVENT = 1 << 28  # ask side / seller-initiated trade
 EXCH_EVENT = 1 << 31
 LOCAL_EVENT = 1 << 30
 
@@ -70,6 +71,10 @@ def main():
     ap.add_argument("--message", required=True, help="LOBSTER *_message_*.csv")
     ap.add_argument("--orderbook", required=True, help="LOBSTER *_orderbook_*.csv (for the seed row)")
     ap.add_argument("--out", required=True, help="output .npz (single 'data' member)")
+    ap.add_argument("--emit-trades", action="store_true",
+                    help="also emit a TRADE_EVENT before each visible-execution (type-4) DEPTH_EVENT "
+                         "(aggressor side = opposite of LOBSTER direction). Needed for naive fills "
+                         "and impact on the equity backtest (P6.2); hidden execs (type 5) excluded.")
     args = ap.parse_args()
 
     # LOBSTER message files are small (a full AAPL day ~0.4M rows); read all 6 columns at once.
@@ -103,8 +108,10 @@ def main():
             agg[(1, bp_)] = bs_
             seed_events.append((1, bp_, bs_))
 
-    # Output = snapshot seed events + one delta event per message row 1..n-1.
-    out = np.zeros(len(seed_events) + (n - 1), dtype=EVENT_DTYPE)
+    # Output = snapshot seed events + one delta event per message row 1..n-1
+    # (+ one TRADE_EVENT per visible execution, sequenced before its depth delta, if --emit-trades).
+    n_trades = int((typ[1:] == 4).sum()) if args.emit_trades else 0
+    out = np.zeros(len(seed_events) + (n - 1) + n_trades, dtype=EVENT_DTYPE)
     seed_ts = ts_ns[0]
     for j, (d, px, qty) in enumerate(seed_events):
         side_bit = BUY_EVENT if d == 1 else SELL_EVENT
@@ -116,6 +123,7 @@ def main():
         out[j]["ival"] = 0            # seed marker
 
     n_clamped = 0
+    n_trades_emitted = 0
     w = len(seed_events)
     for i in range(1, n):             # message 0 is already captured by the seed
         d = direction[i]
@@ -136,23 +144,50 @@ def main():
                 agg[key] = new_q
         # et == 5 (hidden execution): visible book unchanged -> emit a no-op at current qty.
 
+        # A visible execution (type 4) is a trade print. Emit it BEFORE the depth delta it induces,
+        # at the same timestamp, so downstream logic (naive fills, queue advancement) sees the trade
+        # before the level shrinks — the trade-before-depth invariant scripts/p0_convert.py enforces.
+        # The executed order is a RESTING limit order whose own side is `direction`; the AGGRESSOR is
+        # the incoming order on the OPPOSITE side. direction -1 = a resting sell-limit (ask) was hit
+        # -> the aggressor BOUGHT -> BUY_EVENT. direction +1 = a resting bid was hit -> aggressor
+        # SOLD -> SELL_EVENT. So the trade's side bit is the opposite of the resting-order side bit.
+        if args.emit_trades and et == 4:
+            aggressor_bit = BUY_EVENT if d == -1 else SELL_EVENT
+            # Sign invariant: aggressor is always the opposite side of the executed resting order.
+            assert aggressor_bit != side_bit, (
+                f"row {i}: trade aggressor side must be opposite of resting-order side "
+                f"(direction={d})")
+            out[w]["ev"] = TRADE_EVENT | aggressor_bit | EXCH_EVENT | LOCAL_EVENT
+            out[w]["exch_ts"] = ts_ns[i]
+            out[w]["local_ts"] = ts_ns[i]
+            out[w]["px"] = float(price[i])
+            out[w]["qty"] = float(size[i])     # trade size = this execution's share count
+            out[w]["order_id"] = oid[i]        # the resting order that was executed (L3 ground truth)
+            out[w]["ival"] = et
+            w += 1
+            n_trades_emitted += 1
+
         out[w]["ev"] = DEPTH_EVENT | side_bit | EXCH_EVENT | LOCAL_EVENT
         out[w]["exch_ts"] = ts_ns[i]
         out[w]["local_ts"] = ts_ns[i]
         out[w]["px"] = float(price[i])
-        out[w]["qty"] = float(agg.get(key, 0))
+        out[w]["qty"] = float(agg.get(key, 0))   # NEW aggregate level quantity
         out[w]["order_id"] = oid[i]
         out[w]["ival"] = et           # LOBSTER event type, kept for P6.2 fill logic
+        out[w]["fval"] = float(size[i])  # this message's OWN order size (per-order, for P6.2 FIFO)
         w += 1
 
+    assert w == len(out), f"event count mismatch: wrote {w}, allocated {len(out)}"
     if n_clamped:
         print(f"note: {n_clamped} off-book deep cancels clamped to 0 (pre-open, beyond level-{nlev} seed)")
+    if args.emit_trades:
+        print(f"emitted {n_trades_emitted} TRADE_EVENTs (visible executions, type 4; hidden type-5 excluded)")
 
     # np.savez writes a single zip member 'data.npy' with our dtype -> npz.rs reads it directly.
     np.savez_compressed(args.out, data=out)
     # np.savez appends .npz; normalize the printed path.
     final = args.out if args.out.endswith(".npz") else args.out + ".npz"
-    print(f"wrote {n} events -> {final}")
+    print(f"wrote {len(out)} events ({n} message rows) -> {final}")
     print(f"first ts(ns): {out[0]['exch_ts']}  last ts(ns): {out[-1]['exch_ts']}")
 
 

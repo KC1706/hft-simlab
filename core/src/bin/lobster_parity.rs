@@ -73,14 +73,19 @@ fn main() {
             continue;
         }
 
+        // Non-depth events (e.g. TRADE_EVENTs emitted by `--emit-trades`) do not change the visible
+        // book and do NOT correspond to an orderbook row — skip them before consuming a row, so the
+        // depth deltas stay aligned to orderbook rows 1..n-1 whether or not trades are interleaved.
+        if ev.kind() != DEPTH_EVENT {
+            continue;
+        }
+
         if row - 1 >= max_rows {
             break;
         }
 
         // Delta event: apply exactly as replay.rs does, then compare to the next orderbook row.
-        if ev.kind() == DEPTH_EVENT {
-            book.set_level(side, ev.px, ev.qty, ev.exch_ts);
-        }
+        book.set_level(side, ev.px, ev.qty, ev.exch_ts);
 
         let line = match book_lines.next() {
             Some(l) => l.expect("read orderbook line"),

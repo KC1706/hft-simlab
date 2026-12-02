@@ -38,18 +38,90 @@ use lob_core::impact::PropagatorKernel;
 use lob_core::latency::{calibrated_race_latency, ConstantLatency, LatencyModel};
 use lob_core::NpzEventReader;
 
-const TICK_SIZE: f64 = 0.1;
-const LOT_SIZE: f64 = 0.001;
 const NS_PER_S: f64 = 1_000_000_000.0;
 
-// Strategy params — identical to scripts/p0_backtest.py so the ablation is comparable.
+// Default strategy half-spread knob (ticks); overridable with --half-spread. Same default for
+// both instruments — the MM's quoted width is a strategy choice, not an instrument property.
 const HALF_SPREAD_TICKS: f64 = 60.0;
-const SKEW_TICKS: f64 = 10.0;
-const ORDER_QTY: f64 = 0.001; // BTC
-const MAX_POSITION: f64 = 0.005; // BTC
-const MAKER_FEE: f64 = 0.0002; // 2 bps, post-only (GTX)
-const TAKER_FEE: f64 = 0.0004; // 4 bps, aggressive (OFI taker)
-const NAIVE_LATENCY_NS: i64 = 10_000_000; // 10 ms constant baseline
+
+/// How a maker/taker fee is charged. `charge()` returns a signed cash *cost*: positive drains cash,
+/// negative is a rebate credit (caller does `cash -= charge(...)`).
+#[derive(Clone, Copy)]
+enum Fee {
+    /// Fraction of notional (crypto: 0.0002 = 2 bps).
+    Rate(f64),
+    /// Per-unit (per-share) amount in price units; negative = rebate (equity maker rebate).
+    PerShare(f64),
+}
+impl Fee {
+    #[inline]
+    fn charge(&self, px: f64, qty: f64) -> f64 {
+        match *self {
+            Fee::Rate(r) => r * px * qty,
+            Fee::PerShare(c) => c * qty,
+        }
+    }
+}
+
+/// Where a maker rests its quotes.
+#[derive(Clone, Copy, PartialEq)]
+enum QuoteMode {
+    /// Quote mid ± half-spread ∓ inventory skew, rounded to `quote_tick` (crypto default).
+    MidOffset,
+    /// Join the touch: bid at best-bid, ask at best-ask (equity penny-wide markets).
+    AtTouch,
+}
+
+/// Instrument-specific mechanics. Everything that used to be a crypto `const` lives here so the
+/// same binary runs BTCUSDT (crypto) and NASDAQ AAPL/LOBSTER (equity) without a rebuild.
+#[derive(Clone, Copy)]
+struct Params {
+    book_tick_size: f64, // -> L2Book::new; MUST be 1.0 for LOBSTER (each integer price = one tick)
+    quote_tick: f64,     // strategy quoting granularity (mid-offset rounding + skew)
+    lot_size: f64,       // order size (BTC for crypto; shares for equity)
+    max_position: f64,
+    skew_ticks: f64,
+    price_scale: f64,    // divide cash/PnL by this to report in the quote currency (equity: 1e4)
+    quote_mode: QuoteMode,
+    maker_fee: Fee,
+    taker_fee: Fee,
+    naive_latency_ns: i64,
+    currency: &'static str,
+}
+
+/// Crypto BTCUSDT preset — byte-identical to the pre-parameterization consts so the committed P4
+/// ablation (results*.parquet) stays exactly reproducible.
+const CRYPTO: Params = Params {
+    book_tick_size: 0.1,
+    quote_tick: 0.1,
+    lot_size: 0.001,              // BTC
+    max_position: 0.005,          // BTC
+    skew_ticks: 10.0,
+    price_scale: 1.0,
+    quote_mode: QuoteMode::MidOffset,
+    maker_fee: Fee::Rate(0.0002), // 2 bps, post-only (GTX)
+    taker_fee: Fee::Rate(0.0004), // 4 bps, aggressive (OFI taker)
+    naive_latency_ns: 10_000_000, // 10 ms constant baseline
+    currency: "USDT",
+};
+
+/// NASDAQ equity preset (AAPL via LOBSTER, P6.2). Prices are LOBSTER integers (dollars × 10000):
+/// a penny is 100, so price_scale = 10000 recovers dollars. Fees are the 2012 NASDAQ displayed-
+/// liquidity schedule in those integer price units: maker +$0.0020/sh REBATE (−20), taker
+/// −$0.0030/sh fee (+30). All overridable via CLI flags.
+const EQUITY: Params = Params {
+    book_tick_size: 1.0,          // each integer LOBSTER price is its own tick (matches converter)
+    quote_tick: 100.0,            // a penny = $0.01 × 10000
+    lot_size: 100.0,              // shares
+    max_position: 1000.0,         // shares
+    skew_ticks: 1.0,
+    price_scale: 10_000.0,        // LOBSTER px is dollars × 10000
+    quote_mode: QuoteMode::AtTouch,
+    maker_fee: Fee::PerShare(-20.0), // +$0.0020/share rebate (credit)
+    taker_fee: Fee::PerShare(30.0),  // −$0.0030/share fee
+    naive_latency_ns: 10_000_000,
+    currency: "USD",
+};
 
 // OFI-momentum taker (P4, a second ablation subject): cross the spread in the direction of the
 // top-of-book volume imbalance when it exceeds a threshold. A TAKER always fills at the touch, so
@@ -177,6 +249,7 @@ fn schedule_fill_time(active_ts: i64, p_1s: f64, rng: &mut Xor64) -> i64 {
 
 struct Sim {
     cfg: Config,
+    params: Params,
     strategy: Strategy,
     half_spread: f64, // strategy knob (ticks): the MM's quoted half-spread (P4 ablation subject)
     book: L2Book,
@@ -195,29 +268,31 @@ struct Sim {
 
 impl Sim {
     fn fill_bid(&mut self, o: Order, at: i64) {
-        self.position += ORDER_QTY;
-        self.cash -= o.px * ORDER_QTY;
-        let fee = MAKER_FEE * o.px * ORDER_QTY;
+        let qty = self.params.lot_size;
+        self.position += qty;
+        self.cash -= o.px * qty;
+        let fee = self.params.maker_fee.charge(o.px, qty); // negative = maker rebate credit
         self.cash -= fee;
         self.stats.fees += fee;
         self.stats.fills += 1;
         self.stats.buy_fills += 1;
         if self.cfg.impact {
-            self.kernel.push(at, 1.0, ORDER_QTY);
+            self.kernel.push(at, 1.0, qty);
         }
         self.bid = None;
     }
 
     fn fill_ask(&mut self, o: Order, at: i64) {
-        self.position -= ORDER_QTY;
-        self.cash += o.px * ORDER_QTY;
-        let fee = MAKER_FEE * o.px * ORDER_QTY;
+        let qty = self.params.lot_size;
+        self.position -= qty;
+        self.cash += o.px * qty;
+        let fee = self.params.maker_fee.charge(o.px, qty); // negative = maker rebate credit
         self.cash -= fee;
         self.stats.fees += fee;
         self.stats.fills += 1;
         self.stats.sell_fills += 1;
         if self.cfg.impact {
-            self.kernel.push(at, -1.0, ORDER_QTY);
+            self.kernel.push(at, -1.0, qty);
         }
         self.ask = None;
     }
@@ -233,11 +308,11 @@ impl Sim {
             return;
         }
         let imb = bid_vol / tot; // > 0.5 = bid-heavy → momentum up → buy
-        if imb > 0.5 + OFI_THRESHOLD && self.position < MAX_POSITION {
+        if imb > 0.5 + OFI_THRESHOLD && self.position < self.params.max_position {
             if let Some(a) = self.book.best_ask() {
                 self.market_take(Side::Bid, a.px, now); // buy, lifting the ask
             }
-        } else if imb < 0.5 - OFI_THRESHOLD && self.position > -MAX_POSITION {
+        } else if imb < 0.5 - OFI_THRESHOLD && self.position > -self.params.max_position {
             if let Some(b) = self.book.best_bid() {
                 self.market_take(Side::Ask, b.px, now); // sell, hitting the bid
             }
@@ -250,14 +325,15 @@ impl Sim {
     /// pays for the price it has already moved (impact feeds back into its own fills).
     fn market_take(&mut self, take_side: Side, px: f64, now: i64) {
         let (qty_sign, dir) = if take_side == Side::Bid { (1.0, 1.0) } else { (-1.0, -1.0) };
+        let qty = self.params.lot_size;
         let px = if self.cfg.impact {
-            px + self.kernel.impact(now) * TICK_SIZE
+            px + self.kernel.impact(now) * self.params.quote_tick
         } else {
             px
         };
-        self.position += qty_sign * ORDER_QTY;
-        self.cash -= qty_sign * px * ORDER_QTY;
-        let fee = TAKER_FEE * px * ORDER_QTY;
+        self.position += qty_sign * qty;
+        self.cash -= qty_sign * px * qty;
+        let fee = self.params.taker_fee.charge(px, qty);
         self.cash -= fee;
         self.stats.fees += fee;
         self.stats.fills += 1;
@@ -267,7 +343,7 @@ impl Sim {
             self.stats.sell_fills += 1;
         }
         if self.cfg.impact {
-            self.kernel.push(now, dir, ORDER_QTY);
+            self.kernel.push(now, dir, qty);
         }
     }
 
@@ -315,7 +391,7 @@ impl Sim {
         let avol: f64 = asks.iter().map(|l| l.qty).sum();
         let imb = if bvol + avol > 0.0 { bvol / (bvol + avol) } else { 0.5 };
         let p = self.policy.as_ref().expect("RlMm without a loaded policy");
-        let spread_ticks = (ba - bb) / TICK_SIZE;
+        let spread_ticks = (ba - bb) / self.params.quote_tick;
         let spread_z = (spread_ticks - p.spread_mu) / p.spread_sd;
         let ret = if self.rl_prev_mid.is_finite() && self.rl_prev_mid != 0.0 {
             (mid - self.rl_prev_mid) / self.rl_prev_mid
@@ -325,7 +401,7 @@ impl Sim {
         let f = [
             1.0,
             imb - 0.5,
-            self.position / MAX_POSITION,
+            self.position / self.params.max_position,
             spread_z,
             ret * p.ret_scale,
         ];
@@ -336,7 +412,7 @@ impl Sim {
 
     /// Cancel-replace both quotes at decision time `now` with the fixed strategy constants.
     fn requote(&mut self, now: i64) {
-        self.requote_params(now, self.half_spread, SKEW_TICKS);
+        self.requote_params(now, self.half_spread, self.params.skew_ticks);
     }
 
     /// Cancel-replace both quotes with a caller-chosen half-spread and inventory-skew scale
@@ -348,26 +424,45 @@ impl Sim {
         if self.ask.take().is_some() {
             self.stats.cancelled_unfilled += 1;
         }
-        let Some(mid0) = self.book.mid() else { return };
-        let eff_mid = if self.cfg.impact {
-            mid0 + self.kernel.impact(now) * TICK_SIZE
-        } else {
-            mid0
-        };
-        let skew = (self.position / MAX_POSITION) * skew_ticks * TICK_SIZE;
-        let half = half_spread_ticks * TICK_SIZE;
+        let max_pos = self.params.max_position;
         let active_ts = now + self.latency.entry_ns(now);
 
-        if self.position < MAX_POSITION {
-            let bid_px = ((eff_mid - half - skew) / TICK_SIZE).floor() * TICK_SIZE;
-            if bid_px.is_finite() && bid_px > 0.0 {
-                self.bid = Some(self.make_order(Side::Bid, bid_px, active_ts));
+        // Target prices depend on the quote mode. AtTouch (equity, penny markets) joins the BBO;
+        // MidOffset (crypto) quotes mid ± half-spread ∓ inventory skew, rounded to quote_tick.
+        let (bid_px, ask_px) = match self.params.quote_mode {
+            QuoteMode::AtTouch => {
+                let bid_px = self.book.best_bid().map(|l| l.px);
+                let ask_px = self.book.best_ask().map(|l| l.px);
+                (bid_px, ask_px)
+            }
+            QuoteMode::MidOffset => {
+                let Some(mid0) = self.book.mid() else { return };
+                let tick = self.params.quote_tick;
+                let eff_mid = if self.cfg.impact {
+                    mid0 + self.kernel.impact(now) * tick
+                } else {
+                    mid0
+                };
+                let skew = (self.position / max_pos) * skew_ticks * tick;
+                let half = half_spread_ticks * tick;
+                let bid_px = ((eff_mid - half - skew) / tick).floor() * tick;
+                let ask_px = ((eff_mid + half - skew) / tick).ceil() * tick;
+                (Some(bid_px), Some(ask_px))
+            }
+        };
+
+        if self.position < max_pos {
+            if let Some(bid_px) = bid_px {
+                if bid_px.is_finite() && bid_px > 0.0 {
+                    self.bid = Some(self.make_order(Side::Bid, bid_px, active_ts));
+                }
             }
         }
-        if self.position > -MAX_POSITION {
-            let ask_px = ((eff_mid + half - skew) / TICK_SIZE).ceil() * TICK_SIZE;
-            if ask_px.is_finite() && ask_px > 0.0 {
-                self.ask = Some(self.make_order(Side::Ask, ask_px, active_ts));
+        if self.position > -max_pos {
+            if let Some(ask_px) = ask_px {
+                if ask_px.is_finite() && ask_px > 0.0 {
+                    self.ask = Some(self.make_order(Side::Ask, ask_px, active_ts));
+                }
             }
         }
     }
@@ -375,7 +470,7 @@ impl Sim {
     fn make_order(&mut self, side: Side, px: f64, active_ts: i64) -> Order {
         let fill_time = if self.cfg.calibrated_fill {
             let depth = self.book.qty_at_tick(side, self.book.px_to_tick(px));
-            let queue_frac = depth / (depth + ORDER_QTY); // ~1 behind real depth, 0 if empty
+            let queue_frac = depth / (depth + self.params.lot_size); // ~1 behind real depth, 0 if empty
             let p1 = self
                 .fill_model
                 .p_fill(side, FillCriterion::Any, Horizon::S1, queue_frac);
@@ -387,21 +482,23 @@ impl Sim {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(path: &str, cfg: Config, seed: u64, grid_ns: i64, half_spread: f64, strategy: Strategy,
-       rl_weights: &str) -> Stats {
+       rl_weights: &str, params: Params, fill_model: &CalibratedFillModel) -> Stats {
     let reader = NpzEventReader::open(path).expect("open npz");
     let policy = if strategy == Strategy::RlMm { Some(Policy::load(rl_weights)) } else { None };
     let latency: Box<dyn LatencyModel> = if cfg.calibrated_latency {
         Box::new(calibrated_race_latency(seed))
     } else {
-        Box::new(ConstantLatency::new(NAIVE_LATENCY_NS, NAIVE_LATENCY_NS))
+        Box::new(ConstantLatency::new(params.naive_latency_ns, params.naive_latency_ns))
     };
     let mut sim = Sim {
         cfg,
+        params,
         strategy,
         half_spread,
-        book: L2Book::new(TICK_SIZE, LOT_SIZE),
-        fill_model: CalibratedFillModel::new(),
+        book: L2Book::new(params.book_tick_size, params.lot_size),
+        fill_model: fill_model.clone(),
         latency,
         kernel: PropagatorKernel::calibrated(),
         rng: Xor64::new(seed ^ 0x9E37_79B9_7F4A_7C15),
@@ -492,6 +589,14 @@ fn main() {
     let mut strategy = Strategy::Mm;
     let mut strat_name = "mm";
     let mut rl_weights = "experiments/rl/rl_mm.weights.txt".to_string();
+    let mut instrument = "crypto";
+    let mut params = CRYPTO;
+    let mut fill_table_path: Option<String> = None;
+    // Per-flag overrides are applied AFTER the preset, so `--instrument equity --lot 200` works.
+    let (mut ov_lot, mut ov_maxpos, mut ov_makerfee, mut ov_takerfee,
+         mut ov_tick, mut ov_scale, mut ov_quote): (Option<f64>, Option<f64>, Option<f64>,
+         Option<f64>, Option<f64>, Option<f64>, Option<QuoteMode>) =
+        (None, None, None, None, None, None, None);
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -499,6 +604,30 @@ fn main() {
             "--grid-ms" => { grid_ms = args[i + 1].parse().expect("bad grid-ms"); i += 2; }
             "--half-spread" => { half_spread = args[i + 1].parse().expect("bad half-spread"); i += 2; }
             "--rl-weights" => { rl_weights = args[i + 1].clone(); i += 2; }
+            "--instrument" => {
+                instrument = match args[i + 1].as_str() {
+                    "crypto" => "crypto",
+                    "equity" => "equity",
+                    s => { eprintln!("unknown instrument: {s} (use crypto|equity)"); std::process::exit(2); }
+                };
+                params = if instrument == "equity" { EQUITY } else { CRYPTO };
+                i += 2;
+            }
+            "--fill-table" => { fill_table_path = Some(args[i + 1].clone()); i += 2; }
+            "--lot" => { ov_lot = Some(args[i + 1].parse().expect("bad lot")); i += 2; }
+            "--max-pos" => { ov_maxpos = Some(args[i + 1].parse().expect("bad max-pos")); i += 2; }
+            "--maker-fee" => { ov_makerfee = Some(args[i + 1].parse().expect("bad maker-fee")); i += 2; }
+            "--taker-fee" => { ov_takerfee = Some(args[i + 1].parse().expect("bad taker-fee")); i += 2; }
+            "--tick" => { ov_tick = Some(args[i + 1].parse().expect("bad tick")); i += 2; }
+            "--price-scale" => { ov_scale = Some(args[i + 1].parse().expect("bad price-scale")); i += 2; }
+            "--quote-mode" => {
+                ov_quote = Some(match args[i + 1].as_str() {
+                    "offset" => QuoteMode::MidOffset,
+                    "touch" => QuoteMode::AtTouch,
+                    s => { eprintln!("unknown quote-mode: {s} (use offset|touch)"); std::process::exit(2); }
+                });
+                i += 2;
+            }
             "--strategy" => {
                 strat_name = match args[i + 1].as_str() {
                     "mm" => "mm",
@@ -517,7 +646,35 @@ fn main() {
             a => { eprintln!("unknown arg: {a}"); std::process::exit(2); }
         }
     }
+
+    // Apply overrides on top of the preset. Fee overrides keep the preset's fee *kind* (Rate for
+    // crypto, PerShare for equity); only the magnitude is overridden.
+    if let Some(v) = ov_lot { params.lot_size = v; }
+    if let Some(v) = ov_maxpos { params.max_position = v; }
+    if let Some(v) = ov_tick { params.quote_tick = v; }
+    if let Some(v) = ov_scale { params.price_scale = v; }
+    if let Some(m) = ov_quote { params.quote_mode = m; }
+    if let Some(v) = ov_makerfee {
+        params.maker_fee = match params.maker_fee { Fee::Rate(_) => Fee::Rate(v), Fee::PerShare(_) => Fee::PerShare(v) };
+    }
+    if let Some(v) = ov_takerfee {
+        params.taker_fee = match params.taker_fee { Fee::Rate(_) => Fee::Rate(v), Fee::PerShare(_) => Fee::PerShare(v) };
+    }
+
+    // The RL policy's weights and features are calibrated to crypto BTCUSDT; refuse equity.
+    if strategy == Strategy::RlMm && instrument == "equity" {
+        eprintln!("--strategy rl is crypto-only (weights trained on BTCUSDT); not supported with --instrument equity");
+        std::process::exit(2);
+    }
+
+    // Fill model: default compiled crypto curves, or runtime-loaded (per-asset) via --fill-table.
+    let fill_model = match &fill_table_path {
+        Some(p) => CalibratedFillModel::from_file(p),
+        None => CalibratedFillModel::new(),
+    };
+
     let grid_ns = grid_ms * 1_000_000;
+    let scale = params.price_scale;
 
     let configs = [
         Config { name: "naive", calibrated_fill: false, calibrated_latency: false, impact: false },
@@ -530,29 +687,30 @@ fn main() {
         // one row per config; header lets the P4 harness (experiments/ablation) parse it directly.
         println!("strategy,config,half_spread,seed,fills,buys,sells,pnl,fees,end_pos,cancel");
         for cfg in configs {
-            let s = run(path, cfg, seed, grid_ns, half_spread, strategy, &rl_weights);
+            let s = run(path, cfg, seed, grid_ns, half_spread, strategy, &rl_weights, params, &fill_model);
             println!(
                 "{},{},{},{},{},{},{},{:.6},{:.6},{:.6},{}",
                 strat_name, cfg.name, half_spread, seed, s.fills, s.buy_fills, s.sell_fills,
-                s.final_equity, s.fees, s.final_position, s.cancelled_unfilled
+                s.final_equity / scale, s.fees / scale, s.final_position, s.cancelled_unfilled
             );
         }
         return;
     }
 
-    println!("HFT-SimLab P2.5/P2.6 ablation backtest — {path}  (grid={grid_ms}ms, seed={seed}, strategy={strat_name}, half_spread={half_spread})");
-    println!("PnL is quote-currency (USDT) mark-to-market: cash + position * last_mid.");
+    println!("HFT-SimLab P2.5/P2.6 ablation backtest — {path}  (instrument={instrument}, grid={grid_ms}ms, seed={seed}, strategy={strat_name}, half_spread={half_spread})");
+    println!("PnL is mark-to-market in {} (cash + position*last_mid, /{:.0} price-scale). 'fees' is NET of rebates (can be negative for equity).", params.currency, scale);
+    let pnl_hdr = format!("pnl({})", params.currency);
     println!(
         "{:>22} | {:>7} | {:>7} | {:>7} | {:>12} | {:>8} | {:>8} | {:>9}",
-        "config", "fills", "buys", "sells", "pnl(USDT)", "fees", "end_pos", "cancel"
+        "config", "fills", "buys", "sells", pnl_hdr, "fees", "end_pos", "cancel"
     );
     println!("{}", "-".repeat(96));
     for cfg in configs {
-        let s = run(path, cfg, seed, grid_ns, half_spread, strategy, &rl_weights);
+        let s = run(path, cfg, seed, grid_ns, half_spread, strategy, &rl_weights, params, &fill_model);
         println!(
             "{:>22} | {:>7} | {:>7} | {:>7} | {:>12.4} | {:>8.4} | {:>8.4} | {:>9}",
-            cfg.name, s.fills, s.buy_fills, s.sell_fills, s.final_equity, s.fees, s.final_position,
-            s.cancelled_unfilled
+            cfg.name, s.fills, s.buy_fills, s.sell_fills, s.final_equity / scale, s.fees / scale,
+            s.final_position, s.cancelled_unfilled
         );
     }
 }
