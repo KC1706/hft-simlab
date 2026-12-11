@@ -474,6 +474,42 @@ interacts with the book.*
 > built. *(The anchor result and figure are produced in the following step; this subsection records
 > the mechanics so they are stated before the numbers.)*
 
+> **Draft prose (v1, 2026-12-02 — the true-FIFO reconstruction; methods, the result follows in §6
+> results / FIG-11, Step 5):**
+> We reconstruct the *true* fills of the at-the-touch maker from order-by-order ground truth. LOBSTER
+> tags every message with the `order_id` of the resting order it affects and that order's size, which
+> we replay into a per-order FIFO book — one remaining-size entry per live order and a price–time
+> queue per level. The maker is injected as a virtual order joining the back of its quoted level; at
+> placement we record the shares resting ahead of it and the set of ahead order ids. Those
+> shares-ahead are decremented only by cancellations or executions of ahead orders — a cancel or
+> execution of an order that joined behind the maker does not advance it — and once they reach zero
+> the maker is at the front, so subsequent executed volume at its price fills it, with partial fills
+> accumulated to the lot. The resulting PnL, `PnL_real`, is *measured* from the real sequence of real
+> orders ahead of the maker rather than *defined* by the simulator; it is therefore the independent
+> ground truth the §4 no-go identifies as the only escape, and `g(cfg) = |PnL_cfg − PnL_real|` becomes
+> a genuine measurement rather than the identity `g(naive) ≡ 0`. For each fill we additionally record
+> the signed mid markout at +1 s and +10 s as a direct adverse-selection measure. Two accounting arms
+> — the true-FIFO rule and the naive trade-through proxy — share one book, one decision clock and the
+> same at-the-touch quote price, each gating on its own inventory and both run at zero latency, so the
+> gap between them isolates the fill rule rather than any latency or inventory-gating artifact.
+>
+> *Honesty bounds, stated up front.* Level-10 LOBSTER is incomplete: orders resting deeper than the
+> tenth level carry no submission message, and the opening snapshot is an anonymous per-level
+> aggregate. Shares ahead of the maker that cannot be attributed to an observed order id are therefore
+> anonymous, and any fill whose ahead-shares were not fully observed is flagged out-of-window. We
+> report `PnL_real` over all fills and over in-window fills only, and take the in-window value as the
+> headline because contaminated fills are optimistic (under-counted shares ahead cause the maker to
+> fill too early). The in-window subset is itself selection-biased toward small-queue states — the
+> fills with the most real depth ahead are the most likely to include an anonymous share and be
+> excluded — so a small in-window `g(naive)` indicates low statistical power, not a return of
+> degeneracy; we state this explicitly rather than let a clean-sample null be misread. `PnL_real` is a
+> zero-latency estimate (optimistic on queue entry, pessimistic on fill timing; net sign reported, not
+> assumed). As a data-quality diagnostic we report the count of executions that hit an observed order
+> not at the reconstructed front — a consequence of the level-10 window, not a PnL error, as the fill
+> rule depends on the shares-ahead counters and not on this ordering. Finally, the naive arm is
+> validated by a byte-exact reproduction of the independent equity backtest's naive PnL, a
+> deterministic regression invariant on the shared book/clock/fee machinery.
+
 ## 7. Limitations & Conclusion ◻
 - Crypto-L2-only validation for the sensitivity study; single-venue; the L3 anchor is a single
   equity day with level-10 truncation (a measured in-window-completeness bound) — be loud about

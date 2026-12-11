@@ -23,9 +23,11 @@ mod fill_tables;
 pub mod impact;
 pub mod latency;
 pub mod npz;
+pub mod true_fill;
 
 pub use book::{BookState, L2Book, Level, Side};
 pub use fill::{CalibratedFillModel, FillCriterion, Horizon};
 pub use impact::PropagatorKernel;
 pub use latency::{ConstantLatency, LatencyModel, LogNormalLatency, RaceAwareLatency};
 pub use npz::NpzEventReader;
+pub use true_fill::{Config as TrueFillConfig, Driver as TrueFillDriver, FillRecord, Rule, Summary};

@@ -177,6 +177,34 @@ day (not a generalization CI); at `naive→+fill` the naive arm is deterministic
 one-sample CI on `+fill`; the taker's fill/latency effects are exact (deterministic) zeros. One
 command regenerates it from the committed parquet.
 
+## FIG-11 ◻ — THE L3 EQUITY ANCHOR: naive proxy vs true order-ID FIFO fills (the §4 escape)
+**Section:** 6 · **Produced by:** `experiments/figures/p6_l3_anchor.py` (Step 5), reading the committed
+`experiments/data/p6/true_fill.parquet` + `true_fill_summary.json`.
+**Data LOGGED IN STEP 4 (do not re-run the binary to plot):** `experiments/figures/p6_true_fill.py` →
+`experiments/data/p6/true_fill.parquet` — one tidy per-fill row for BOTH arms, columns
+`rule∈{real,naive}, fill_ts, side, tick, price, shares, mid_at_fill, markout_1s, markout_10s,
+shares_ahead_at_place, in_window` — plus `true_fill_summary.json`
+(`pnl_naive, pnl_real_all, pnl_real_inwindow, g_naive_all, g_naive_inwindow, n_fills_real,
+n_fills_naive, in_window_frac, mean_markout_1s/10s, fifo_violations`). AAPL 2012-06-21, grid 1 s.
+**Purpose:** show that where an *independent* ground truth exists (L3 true queue position),
+`g(naive) = |PnL_naive − PnL_real|` is a **measured, non-zero** number — not the identity `g(naive)≡0`
+that §4 proves on crypto L2. This is the single figure that discharges contribution #4.
+**Content (planned, Step 5):** (a) a PnL bar/waterfall — `PnL_naive`, `PnL_real(all)`,
+`PnL_real(in-window headline)` — with the in-window `g(naive)` block-bootstrap CI annotated; (b) a
+markout panel: mean signed mid move at +1 s/+10 s for naive vs real fills (adverse selection — the
+naive proxy's cheap fills are the ones a real queue denies); (c) a small inset: fill count naive vs
+real and `in_window_frac`, making the 16×-overfill of the naive proxy visible.
+**Caption draft (to finalize in Step 5):** "The L3 equity anchor (NASDAQ AAPL, 2012-06-21). A naive
+trade-through backtest predicts PnL_naive; true order-ID FIFO fills give PnL_real, an independent
+ground truth. Their gap g(naive) is a measured quantity (headline: in-window fills only; band = block
+bootstrap). The naive proxy fills ≈16× more often and those fills are adversely selected (markout
+panel), which the true queue denies."
+**Honesty notes baked into caption/footnote:** in-window is the headline (contaminated fills are
+optimistic); the in-window subset is selection-biased toward small-queue states so a small clean gap
+is low power, not degeneracy; `PnL_real` is zero-latency; `fifo_violations` is a level-10
+reconstruction diagnostic, not a PnL error. (All established in Entry 24 / DRAFT §6.)
+**Color:** naive = grey (baseline), real = dark/solid, in-window-real = accent. Grayscale-safe.
+
 ---
 
 ## Production rules

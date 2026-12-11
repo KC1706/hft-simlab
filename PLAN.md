@@ -4,7 +4,7 @@
 and measure exactly which realism components (queue model, latency model, impact feedback) close
 that gap, by how much. The measurement itself is the publishable research contribution.
 
-> **CURRENT STATUS (2026-12-02) — publication pivot; Steps 1–2 DONE + COMMITTED + TESTED, Step 3 next.**
+> **CURRENT STATUS (2026-12-11) — publication pivot; Steps 1–4 DONE + COMMITTED + TESTED, Step 5 next.**
 > After a 3-reviewer audit, the paper is reframed (the crypto-L2 metric is degenerate, Entry 19): the
 > contribution is now an **open ablatable simulator + a strategy-dependent PnL-sensitivity
 > decomposition + a named L2 no-go result + one properly reconstructed L3 equity anchor** (P6.2 done
@@ -18,23 +18,33 @@ that gap, by how much. The measurement itself is the publishable research contri
 > *"Which Backtest Assumption Costs You Most?"*; abstract/§1 reframed to the four contributions;
 > fill-model prose audited to the shipped **P(fill | side, queue fraction)** single-1 s memoryless
 > model; L2 no-go promoted to a named §4 result; Entry 22.
-> **Step 3** (L3 part 1: equity-correct parameterized backtest + LOBSTER converter) is COMPLETE,
-> pending the user's manual test — `scripts/p6_lobster_convert.py` now emits trades (visible
-> `ival==4`, aggressor = opposite of direction) + per-order `fval`; `backtest.rs` is parameterized
-> (`--instrument crypto|equity`, `Fee::{Rate,PerShare}` for the 2012 NASDAQ rebate, at-the-touch
-> quoting, $-scaled PnL) with crypto byte-identical to the committed parquet; `--fill-table` runtime
-> loader added (`fill.rs` + p25 `--emit-runtime`). 32 cargo tests pass; naive AAPL books ~4.4k fills
-> and a dollar PnL; Entry 23.
-> **⚠ Step 3 is UNCOMMITTED on disk (9 modified files) pending the user's manual test.** On resume:
-> if the user confirms the test, commit with `feat(p6.2): equity-correct parameterized backtest +
-> LOBSTER trades` (explicit paths: `core/src/bin/backtest.rs core/src/fill.rs
-> core/src/bin/lobster_parity.rs scripts/p6_lobster_convert.py scripts/p25_gen_fill_tables.py
-> docs/JOURNAL.md paper/DRAFT.md PLAN.md README.md`; **no Claude attribution**), then **Step 4**
-> (`true_fill.rs`, order-ID FIFO). Manual test:
-> `./core/target/release/backtest data/aapl_2012-06-21.npz --instrument equity --strategy mm
-> --quote-mode touch --seed 1` → naive row shows ~4.4k non-zero fills, a USD PnL (≈ −$13.6k), and a
-> negative `fees` (rebate credit). `data/aapl_2012-06-21.npz` is regenerable via the converter
-> command in JOURNAL Entry 23 (gitignored). Crypto numbers are byte-identical to `results.parquet`.
+> **Step 3** (L3 part 1: equity-correct parameterized backtest + LOBSTER converter) is COMPLETE +
+> COMMITTED + TESTED (`feat(p6.2)` ac5e502) — `scripts/p6_lobster_convert.py` emits trades (visible
+> `ival==4`, aggressor = opposite of direction) + per-order `fval`; `backtest.rs` parameterized
+> (`--instrument crypto|equity`, `Fee::{Rate,PerShare}`, at-the-touch quoting, $-scaled PnL), crypto
+> byte-identical to the committed parquet; `--fill-table` runtime loader. User confirmed the naive
+> AAPL run (4395 fills, −$13,635.50, −$879 rebate); Entry 23.
+> **Step 4** (L3 part 2: `true_fill` order-ID FIFO fills → independent `PnL_real`) is COMPLETE +
+> COMMITTED + TESTED — `core/src/true_fill.rs` (engine + driver + 7 tests) +
+> `core/src/bin/true_fill.rs`; replays LOBSTER `order_id`/`ival`/`fval` into a per-order FIFO book,
+> injects an at-the-touch maker, fills it from true queue position (partial fills), logs markout
+> (+1 s/+10 s) and an `in_window` contamination flag. Two arms (true-FIFO + naive trade-through) share
+> book/clock/quote-price, each gated on its own inventory, both zero-latency. **39 cargo tests pass.**
+> On AAPL 2012-06-21 (grid 1 s): `PnL_naive=−$13,678` vs `PnL_real=−$150` (all) / **+$3,982
+> (in-window headline)** → **g(naive)=$13.5k–17.7k, a measured non-zero gap** (the §4 escape);
+> `in_window_frac=0.872`; naive fills 4,439 vs real 281 (naive overfills ~16×). Byte-exact regression:
+> `true_fill --match-backtest` naive PnL = −13635.500000, identical to the committed backtest naive
+> row. Figure data logged: `experiments/figures/p6_true_fill.py` → `experiments/data/p6/true_fill.parquet`
+> (+ summary.json) for FIG-11. Entry 24 + DRAFT §6 methods + FIGURES.md FIG-11 written.
+> **Manual test (PLAN P6.2) PASSED** — hand-traced the first in-window real fill row-for-row against
+> `data/lobster_sample/AAPL_2012-06-21_34200000_57600000_message_10.csv`: our bid at 5854900 had
+> exactly order 16914630 (100 sh, submitted 34208.483) ahead; its execution at 34209.780716781
+> drained the queue and the subsequent sweep (42+40+18) filled our 100-lot — matching the per-fill
+> output exactly. Committed via `feat(p6.2): true order-ID FIFO fills + independent PnL_real`
+> (no Claude attribution). **Next: Step 5** — the anchor result: naive vs calibrated-fill vs
+> true-FIFO gap decomposition, block-bootstrap CIs, render FIG-11 from the logged
+> `experiments/data/p6/true_fill.parquet` (gitignored, regenerable via `p6_true_fill.py`).
+> `data/aapl_2012-06-21.npz` is regenerable via the converter command in JOURNAL Entry 23 (gitignored).
 
 **Working protocol (non-negotiable):**
 1. Claude implements a step.

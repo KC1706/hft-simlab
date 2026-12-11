@@ -2482,3 +2482,121 @@ the order-ID FIFO reconstruction).
 
 ---
 *(Next entry: Step 4 — L3 part 2: true order-ID FIFO fills, the independent PnL_real.)*
+
+## Entry 24 — Step 4 (P6.2 pt 2): true order-ID FIFO fills — the independent PnL_real (2026-12-02)
+
+This is the step the whole publication pivot was for. Entry 19 showed the crypto-L2 gap is
+*degenerate*: with no truth independent of the book, `PnL_real` had to be *defined* as the naive-fill
+proxy, so `g(naive) = 0` by construction and "realism closes the gap" is unfalsifiable. The escape is
+an independent ground truth, and it exists at exactly one place we can reach for \$0: the true
+**queue position** of a passive order, reconstructed from NASDAQ LOBSTER's order-by-order messages.
+Step 4 builds that reconstruction (`core/src/true_fill.rs`, engine + driver + 7 tests;
+`core/src/bin/true_fill.rs`, the IO driver) and, for the first time in the project, produces a
+`PnL_real` that is **measured, not defined**.
+
+### 1. The theory: why queue *position*, not depth, decides a passive fill
+A limit book runs on **price–time priority** (Harris, *Trading & Exchanges*, ch. 6 on order
+precedence rules; Bouchaud *TQP* on queue dynamics): at a given price, orders fill in arrival order,
+front to back. The naive backtest ignores this entirely — it fills our resting quote the instant any
+trade prints through its price, i.e. it assumes we are *always at the front*. That is the single most
+optimistic assumption a backtest makes, and on L2 we could never check it, because an L2 feed only
+publishes the *aggregate* quantity at a level, never who is where in line. L3 (order-by-order) is the
+only data that carries the identity we need: LOBSTER tags every message with the `order_id` of the
+resting order it submits, cancels, deletes, or executes, plus that order's own size (`fval`, which
+Entry 23 deliberately logged for exactly this step).
+
+So the reconstruction is: replay the message stream into a **per-order FIFO book** —
+`HashMap<order_id → remaining>` plus a `VecDeque<order_id>` per price level (price–time order). Place
+a virtual at-the-touch maker; at placement, snapshot the shares resting ahead of it
+(`shares_ahead = qty_at_tick`) and the set of observed `order_id`s ahead. Then decrement
+`shares_ahead` **only** when one of those ahead orders is cancelled/executed — a cancel or execution
+of an order that joined *behind* us must not advance us (the subtle rule the unit tests pin down).
+Once `shares_ahead ≤ 0` we are at the front, and subsequent executed volume at our price fills us,
+tracked as **partial fills** up to our lot. That is a genuine, independent `PnL_real`: it depends on
+the real sequence of real orders ahead of us, nothing the simulator defines.
+
+Alongside each fill we log **markout** — the mid move at +1 s and +10 s after the fill, signed by
+side (Harris ch. on adverse selection; Bouchaud on the information content of a passive fill). A
+passive fill is information: if the mid runs away from you after you fill, you were adversely
+selected. Markout is how the anchor will *show* that the naive proxy's cheap fills are the ones a
+real queue would have denied you.
+
+### 2. The honesty rails (the paper's integrity lives here)
+Level-10 LOBSTER is incomplete by construction, and we refuse to launder that away:
+- **Silent-entry / seed shares.** Any order resting deeper than level 10 before (or at any time
+  during) the recording has no submission message — the Entry-20 finding. The opening snapshot is
+  also anonymous (aggregate per level, no ids). So some shares ahead of us have no `order_id`. A fill
+  whose ahead-shares were **not fully observed** is flagged `in_window = false`. We report `PnL_real`
+  **both** over all fills and over in-window-only fills; the in-window number is the **headline**,
+  because contaminated fills are *optimistic* (ahead under-counted → we fill too early).
+- **The selection bias, stated out loud.** The in-window-clean fills are biased toward *small*-queue
+  situations — the fills with the largest real queue ahead are exactly the ones most likely to touch
+  an anonymous share and be excluded. So a *small* clean `g(naive)` is low statistical power, **not**
+  evidence of degeneracy. Entry 24 and DRAFT §6 both say this in as many words, so no reader mistakes
+  the one for the other.
+- **Conservatism direction.** `PnL_real` is a **zero-latency** estimate: we fill strictly after the
+  observed shares ahead are consumed, with no reaction delay. That is optimistic on *joining* the
+  queue and pessimistic on *fill timing*; the net sign is not assumed, only reported.
+- **A reconstruction diagnostic, not a PnL error.** `fifo_violations` counts executions that hit an
+  observed order which was not the front of our *reconstructed* queue (13 670 on the AAPL day). These
+  are the level-10 window biting — an observed order can rest at our reconstructed front without ever
+  getting a terminating message in view — and they do **not** affect PnL (fills use the
+  `shares_ahead`/`ahead_ids` scalars, not this ordering). It is reported as a data-quality signal.
+
+### 3. What the numbers say, and the cross-check that makes them trustworthy
+Two arms share one book, one clock, and the same at-the-touch quote price; each gates on its **own**
+inventory (the *same* strategy spec realized under two fill truths), and both run at **zero latency**
+so a latency gap cannot masquerade as the queue effect. On AAPL 2012-06-21 (grid 1 s):
+
+| quantity | value |
+|---|---|
+| `PnL_naive` (trade-through proxy) | **−\$13,678** |
+| `PnL_real` (true FIFO, all fills) | **−\$150** |
+| `PnL_real` (in-window headline) | **+\$3,982** |
+| `g(naive)` all / in-window | **\$13,528 / \$17,660** |
+| real fills / naive fills | **281 / 4,439** |
+| in-window fraction | **0.872** |
+
+The naive backtest predicts a \$13.7k loss; the true queue gives roughly break-even to a small
+profit. The mechanism is stark and intuitive: the naive proxy fills **16× more often** (4,439 vs
+281) because it assumes front-of-queue every time, and those extra fills are adversely selected — it
+is getting run over on fills a real queue would never have given it. `g(naive)` is now a large,
+well-defined, **non-zero measured number** instead of an identity. That is the escape from §4.
+
+Crucially, I validated the plumbing with a **byte-exact regression cross-check**: a
+`--match-backtest` mode reproduces backtest's equity *naive* path (10 ms latency, own-inventory gate)
+and prints `pnl_naive = −13635.500000`, **identical to the committed `backtest --instrument equity`
+naive row**. The naive path touches no PRNG, so this is a deterministic invariant: if the book
+reconstruction, grid, latency or fee arithmetic drift, this equality breaks. Finding it caught a real
+bug — my FIFO book was first built with a 1-share lot while backtest's equity book uses a 100-share
+lot, so sub-lot levels that backtest rounds away survived in mine, shifting the best bid/ask and
+inventing 138 phantom round-trips. Matching the book lot size fixed it exactly.
+
+### 4. Paper used, and how it informed the code
+arXiv **2403.02572** (*Fill Probabilities in a LOB with State-Dependent Dynamics*) is the method we
+now **replace with ground truth**: it *estimates* `P(fill | queue position, state)` because, lacking
+L3, that is all crypto allows. Step 2's shipped fill model is exactly such an estimate. Step 4 is the
+other side of the same coin — on L3 we do not estimate the fill; we *reconstruct* it from the actual
+orders ahead, and the markout columns let us measure the adverse selection the estimator can only
+assume. Moallemi–Yuan (queue-position valuation) is the economic reading: queue position has value
+precisely because being at the back means your fills are the adverse ones, which is what the
+naive-vs-real gap now quantifies.
+
+### 5. Deliverables + figure track
+Code: `core/src/true_fill.rs` (+ `lib.rs` registration), `core/src/bin/true_fill.rs`; 39 `cargo test`
+pass (7 new: front-of-queue fill, cancel-behind-doesn't-advance vs cancel-ahead-does, partial-fill
+capping, anonymous-seed contamination, clamp/no-underflow, naive trade-through, markout resolution).
+Figure data: `experiments/figures/p6_true_fill.py` → `experiments/data/p6/true_fill.parquet` (4,720
+per-fill rows, both arms, time-stamped, with markout +1 s/+10 s, `in_window`, `shares_ahead_at_place`)
++ `true_fill_summary.json`. This is logged **now** so Step 5's `p6_l3_anchor.py` renders FIG-11 and
+the block-bootstrap `g(naive)` without re-running. DRAFT §6 gets the methods prose; the numeric
+anchor result + figure are Step 5.
+
+**Manual test (PLAN P6.2):** `true_fill … --trace-quote` auto-selects the first in-window real fill
+and prints its queue-ahead lifecycle in seconds-since-midnight — e.g. our bid at price 5854900 with
+100 shares ahead, order 16914630 (100 sh) executing to drain the queue, then our fill — to check
+**row-for-row** against `data/lobster_sample/AAPL_2012-06-21_34200000_57600000_message_10.csv`.
+
+---
+*(Next entry: Step 5 — the L3 anchor result: naive vs calibrated-fill vs true-FIFO gap decomposition,
+block-bootstrap CIs, and FIG-11.)*

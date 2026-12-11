@@ -32,7 +32,7 @@ learning journal (theory + papers + every design decision, written as the projec
 | **P3.4** | Generate from checkpoint, score realism, autoregressive book coupling | ✅ |
 | **P4** | MM/taker/RL ablation, held-out Day B, bootstrap CIs — **reframed** (see below) | ✅ |
 | **P6.1** | LOBSTER ITCH convert + book-parity; level-10 incompleteness finding | ✅ |
-| **P6.2** | Equity-correct parameterized backtest + LOBSTER trades (pt 1); true order-ID FIFO fills next (pt 2) | ◐ |
+| **P6.2** | Equity-correct backtest + LOBSTER trades (pt 1); true order-ID FIFO fills → independent `PnL_real`, g(naive)≈$13–18k on AAPL (pt 2, 39 tests + byte-exact cross-check + hand-traced manual test) | ✅ |
 | **P5** | Write-up & open-source release (publication pivot in progress) | ◐ |
 
 > **Publication pivot (2026-12-01, after a 3-reviewer audit).** The crypto-L2 metric is degenerate
