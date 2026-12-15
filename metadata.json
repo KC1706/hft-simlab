@@ -1,0 +1,35 @@
+{
+  "cli_version": "0.10.7-nightly.202609120622.174dca012",
+  "checkpoint_id": "01M9WR2F66NG07WB2QC6QD8X3F",
+  "strategy": "manual-commit",
+  "branch": "entire-eval",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "PLAN.md",
+    "README.md",
+    "core/src/bin/true_fill.rs",
+    "core/src/true_fill.rs",
+    "docs/JOURNAL.md",
+    "experiments/figures/p6_l3_anchor.py",
+    "experiments/p6_l3_anchor.png",
+    "paper/DRAFT.md",
+    "paper/FIGURES.md",
+    "scripts/p6_fill_calibrate_aapl.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 168,
+    "cache_creation_tokens": 277881,
+    "cache_read_tokens": 11936952,
+    "output_tokens": 96933,
+    "api_call_count": 84
+  }
+}
