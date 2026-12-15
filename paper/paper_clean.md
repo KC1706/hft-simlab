@@ -18,8 +18,11 @@ significant across simulator seeds for every maker, and is exactly zero for the 
 at the touch). We also report a no-go result: on level-2 data the only available fill ground truth
 is byte-identical to the naive configuration, so a fill model cannot be validated on L2. To escape
 it we add one properly reconstructed level-3 equity anchor (true order-ID FIFO fills on NASDAQ
-LOBSTER data). Significance is reported at the seed level on a single held-out day (n = 2 days, one
-symbol), not as a cross-day generalization claim.
+LOBSTER data), on which the calibrated fill model measurably *closes* the gap to ground truth — from
+g(naive) = \$7,950 to g(+fill) = \$2,284, with block-bootstrap probability 0.98 — the first instance
+in the study of a realism component reducing backtest error rather than merely moving PnL.
+Significance for the sensitivity study is reported at the seed level on a single held-out day
+(n = 2 days, one symbol), not as a cross-day generalization claim.
 
 ## 1. Introduction
 
@@ -85,7 +88,7 @@ anchors the ablation grid of §5.
 
 ![Naive market-making baseline: cumulative PnL under constant 10 ms latency and worst-case queue
 placement. The strongly negative equity curve reflects adverse-selection-dominated fills and
-anchors the ablation grid.](../experiments/p0_baseline_equity.png)
+anchors the ablation grid.](../experiments/p0_baseline_equity.png){width=62%}
 
 Book state is maintained as a market-by-price structure keyed on integer price ticks, with
 absolute per-level quantity updates and explicit best-quote tracking. Our implementation is
@@ -116,10 +119,10 @@ with a sign-autocorrelation decay exponent ≈ 0.63 over four decades of lag. As
 validation, order-flow imbalance computed from our reconstruction (following Cont et al.,
 arXiv:1011.6402) explains 48% of one-second mid-price variance (β ≈ 0.94 ticks per unit),
 consistent with published estimates. These statistics, logged as reusable artifacts during
-replay, later serve as the fidelity targets for the generative order-flow model (§3.6–3.7).
+replay, later serve as the fidelity targets for the generative order-flow model (§3.6, Appendix A).
 
 ![Microstructure stylized facts of the BTCUSDT-perp evaluation day: heavy-tailed returns,
-volatility clustering, long-memory trade signs, and the one-tick spread regime.](../experiments/p13_stylized_facts.png)
+volatility clustering, long-memory trade signs, and the one-tick spread regime.](../experiments/p13_stylized_facts.png){width=80%}
 
 ### 3.2 Queue-position and fill-probability model
 
@@ -151,10 +154,10 @@ non-increasing in queue fraction; the ablation uses the single 1 s any-decrease 
 memoryless exponential hazard (§3.5).
 
 ![Empirical fill curves and fitted isotonic model, P(fill within τ | queue fraction), for both
-sides and horizons of 1 s, 10 s, and 60 s.](../experiments/p22_fill_curves.png)
+sides and horizons of 1 s, 10 s, and 60 s.](../experiments/p22_fill_curves.png){width=60%}
 
 ![Reliability diagram on the held-out second half of the evaluation day: predicted versus
-realised fill rates, with expected calibration error of 2–4% across horizons and sides.](../experiments/p22_reliability.png)
+realised fill rates, with expected calibration error of 2–4% across horizons and sides.](../experiments/p22_reliability.png){width=58%}
 
 On the BTCUSDT perpetual evaluation day, the unconditional fill probability for a passive order
 placed at the back of the best-bid queue (normalized position *q/Q* = 1) is approximately 10%
@@ -178,10 +181,10 @@ leg is assumed equal (symmetric network path), giving an estimated order round-t
 4.4 ms.
 
 ![Calibrated feed-latency distribution (log-normal fit) and its heavy tail; the empirical
-quantiles confirm the log-normal approximation.](../experiments/p23_latency_dist.png)
+quantiles confirm the log-normal approximation.](../experiments/p23_latency_dist.png){width=55%}
 
 ![Quantile–quantile plot of feed latency against the fitted log-normal, confirming the fit
-across the bulk and into the tail.](../experiments/p23_latency_qq.png)
+across the bulk and into the tail.](../experiments/p23_latency_qq.png){width=55%}
 
 We additionally implement a race-mode component following Madet et al. (arXiv:2603.24137): after
 each trigger event (best-quote change or trade exceeding a volume threshold), all orders
@@ -201,10 +204,10 @@ impact-law amplitude. The square-root coefficient is calibrated empirically from
 100-millisecond trade response on the evaluation day: E[ε · Δmid(100 ms)] as a function of √V
 gives κ = 162.6 ticks/√BTC.
 
-![Left: propagator response R(τ), anchored at R(1 s) = 64.8 ticks per unit signed volume.](../experiments/p24_propagator.png)
+![Left: propagator response R(τ), anchored at R(1 s) = 64.8 ticks per unit signed volume.](../experiments/p24_propagator.png){width=55%}
 
 ![Square-root impact law: mean signed mid-price response at 100 ms as a function of √V, yielding
-κ = 162.6 ticks/√BTC.](../experiments/p24_sqrt_law.png)
+κ = 162.6 ticks/√BTC.](../experiments/p24_sqrt_law.png){width=55%}
 
 The propagator decay exponent β = 0.5 is taken from the Bouchaud literature for large-tick
 assets; single-day calibration is insufficient to identify β because the evaluation day exhibits
@@ -246,92 +249,236 @@ maintains a single resting order per side, and the exponential fill law honours 
 one-second calibrated horizon (a memoryless approximation at the 1 s horizon of the §3.2
 queue-fraction fill curve; the 10 s and 60 s curves are not used in the backtest).
 
-### 3.6 Generative counterfactual order flow
+### 3.6 Generative counterfactual order flow (appendix module)
 
-The parametric impact kernel of §3.4 lets the recorded market respond to the agent's volume but
-not to its *presence*: counterparties cannot withdraw or re-quote in reaction to the agent's
-orders. To model that final feedback channel we introduce a generative order-flow model — a
-conditional denoising diffusion model over order events (TRADES; Berti et al.,
-arXiv:2502.07071) — that samples each successive market event from a learned distribution
-conditioned on the recent event history and the current book, so that altering the conditioning
-by inserting the agent's orders changes the simulated market's subsequent behaviour. A key
-adaptation is required: the model is formulated for level-3 message data (per-order submissions,
-cancellations, deletions, and executions), whereas public cryptocurrency feeds are level-2
-(aggregate per-level quantities). We therefore synthesize a level-3-equivalent event stream from
-level-2 dynamics — a level-quantity increase is mapped to a submission, a decrease to a
-cancellation (or deletion if the level empties), and a trade print to an execution — and pair
-each synthesized event with the contemporaneous top-ten book snapshot. Because order identities
-are unobservable at level 2, the cancellation-versus-execution attribution is inferred rather
-than observed, making the synthesized cancellation rate an upper bound; we treat the realism of
-the resulting stream as an empirical question answered by the stylized-fact validation of §3.7
-rather than asserted. The model is scoped to approximately ten million parameters and trained on
-free-tier cloud GPUs with local inference on commodity hardware, so the training recipe runs at no
-monetary cost; bit-exact reproduction, however, requires a committed checkpoint, and the checkpoint
-we ship was trained on NASDAQ `INTC` message data rather than the crypto L2 feed used elsewhere.
-The generative component is a scoped, illustrative module (demoted to an appendix), not part of the
-headline result.
-
-Training operates on a per-feature standardized representation: each continuous order and book
-feature is centred and scaled to zero mean and unit variance, while the categorical event type
-and side are left in their native encoding. Because standardization is affine it is exactly
-invertible from the stored per-feature means and standard deviations, and we recover real-unit
-events by applying that inverse; we verify the inversion by a round-trip on held-out data, which
-reproduces the original to floating-point precision. The four convenience observables —
-mid-price, spread, top-of-book imbalance, and volume-weighted average price — are not
-de-normalized as independent quantities but recomputed from the recovered book by the identical
-arithmetic used to construct the real data, guaranteeing internal consistency and ensuring any
-divergence measured in §3.7 reflects book geometry rather than a mismatch in metric definitions.
-Event timestamps are reconstructed by cumulating the generated inter-arrival times; since every
-stylized fact is computed from first differences, the unobserved absolute time origin is
-immaterial.
-
-### 3.7 Stylized-fact validation of the generative model
-
-Generative market models are easily made to *appear* realistic, so we hold ours to a
-quantitative standard: a generated event stream is scored against held-out real data by the
-two-sample Kolmogorov–Smirnov (KS) distance on each microstructure stylized fact — per-event
-spread, standardized event-time mid-return (heavy tails), order size, inter-arrival time, and
-top-of-book volume imbalance — together with the gap in excess kurtosis and in the power-law
-slope of the trade-sign autocorrelation (long-memory order flow). The KS statistic is
-distribution-free and binning-free, which matters because every fact here is heavy-tailed; it
-reduces "looks realistic" to a per-fact number bounded in [0, 1] with an interpretable floor
-(real-vs-real ≈ 0). Facts are measured in event time rather than on a wall-clock grid, so the
-realism of the sequence is assessed separately from the realism of the inter-arrival clock
-(itself scored as the dt distance). A model is deemed to reproduce a stylized fact when its KS
-is near that floor; the per-fact table is the generative model's realism scorecard.
-
-We first evaluate the model in a *conditional* mode that isolates the generated order flow from
-the generated book: each sampled event is produced from a real 256-event context and paired with
-the real contemporaneous book snapshot. This design has a deliberate consequence — every
-stylized fact that is a deterministic function of the book (spread, mid-return and its kurtosis,
-volume imbalance) is matched by construction, so its KS is trivially zero and reports nothing
-about the model. The informative tests in this mode are exactly the two quantities the model
-emits, order size and inter-arrival time. On a 3,000-event held-out sample from a model trained
-for five epochs (validation simple-loss 0.42 → 0.37, still descending), these stand at
-KS(size) = 0.43 and KS(dt) = 0.55 — far from the real-vs-real floor — with roughly half of
-generated sizes falling negative before post-hoc rejection. We report this as an explicit
-lower-bound checkpoint rather than a headline: it validates the full
-generate → de-normalize → score pipeline while showing that flow realism requires substantially
-more training, and it motivates the *unconditional* evaluation, where the model rolls its own
-book forward autoregressively and the book-derived facts finally become genuine tests.
+The parametric impact kernel of §3.4 lets the recorded market respond to the agent's traded volume
+but not to its *presence*: counterparties cannot withdraw or re-quote in reaction to the agent's
+orders. An optional generative order-flow module — a conditional denoising diffusion model over
+order events (TRADES; Berti et al., arXiv:2502.07071), adapted to synthesize a level-3-equivalent
+event stream from level-2 dynamics — addresses that final feedback channel. It is a scoped,
+illustrative component rather than part of any headline result, and its construction, cost, and
+stylized-fact validation are deferred to Appendix A.
 
 ## 4. Experimental Design
 
-*(To be finalised before Phase 4 results — pre-registered here.)* The evaluation specifies:
-the strategies under test; the symbols and days; the calibration-versus-held-out split protocol;
-the ablation grid over simulator configurations; the error metric (the PnL-gap distribution
-against real replay); and the significance testing. Pre-registering the design before running
-experiments is what makes the results credible.
+A backtest's realism is observable only through a strategy that uses it: the strategy is the
+instrument and its PnL the reading. We therefore test three probes that stress *different* parts of
+the stack, because a component that dominates one strategy's error can be irrelevant to another, and
+that contrast is itself a result. (i) A **fixed-offset market maker** quoting ±k ticks around mid
+with inventory skew (k ∈ {20,40,60,80} ticks) — a *maker* that rests in the queue and is therefore
+sensitive to the fill, latency, and impact models. (ii) An **OFI-momentum taker** that crosses the
+spread toward top-of-book order-flow imbalance — a *taker* that fills at the touch with certainty,
+so the queue/fill and latency-race models are *structurally inapplicable* and only impact bites. It
+is the maker's opposite. (iii) A **learned market maker** (a small REINFORCE-trained softmax policy
+over standardized book/inventory features) — a state-adaptive probe trained once under the
+naive-fill configuration and then evaluated *frozen* across every ablation, so the ablation measures
+the component's effect and not the policy's adaptation to it.
+
+We calibrate every component on a calibration day A and evaluate the frozen stack on a held-out day
+B (both free Tardis.dev first-of-month BTCUSDT L2+trades); the split is the point, since an
+in-sample gap measures overfitting rather than fidelity. The ablation grid runs each strategy ×
+each configuration `{naive → +fill → +fill+latency → +fill+latency+impact}` × seeds (the fill and
+latency models are stochastic, so seeds give a PnL distribution, not a point). The per-configuration
+error is `g(S,D,cfg) = |PnL_sim − PnL_real|`, and we keep the full signed-error distribution over
+seeds; a component "matters" when its paired per-seed bootstrap confidence interval excludes zero.
+
+**A level-2 no-go result.** The ground-truth proxy above — the naive-fill backtest on the *real*
+replayed book — is, in our implementation, *identically* the `naive` ablation configuration: both
+fill a resting order only when a real trade prints through its level. Hence `PnL_sim(naive) ≡
+PnL_real` and `g(naive) = 0` **by construction**. Without level-3 queue data there is no truth
+independent of the naive proxy for a calibrated fill model to be *closer to*, so "the gap closes as
+realism switches on" is not merely unmeasured but *unidentifiable* on any level-2-only ground truth.
+We promote this to a named contribution: it is a property of the data layer, not a shortcoming of a
+particular simulator, and it tells practitioners that an L2 backtest can be made *self-consistent*
+but never *validated* on fills. The escape is an independent ground truth where one exists — true
+order-ID fills on L3 — which §6 supplies for one equity day. Given the no-go, the quantity §5
+honestly measures is the **signed PnL correction** each assumption applies to the naive baseline,
+its seed-level significance, and whether it replicates on the held-out day.
 
 ## 5. Results
 
-*(Phase 4 — forthcoming.)* The centrepiece is the ablation table reporting, for each realism
-component, the marginal reduction in backtest PnL-prediction error, together with a waterfall
-visualisation of per-component fidelity gains.
+We calibrate every component on day A (2026-05-01) and evaluate the frozen stack on a held-out day B
+(2026-06-01), both BTCUSDT, matched by event budget (≈26–27 M events) rather than wall-clock. All
+strategies lose money net of adverse selection and maker fees on both days — passive making is
+unprofitable on this instrument, a property of the data, not a claim we make — so we read the
+ablation through the *correction* each component applies, not through profitability.
 
-## 6. Limitations and Conclusion
+**Table 1. Marginal effect of each realism component on backtested PnL (USDT), 1000 ms grid, 100
+seeds, BCa bootstrap 95% CI, Benjamini–Hochberg corrected; "sig" = adjusted p < 0.05.** The *fill*
+column is the headline. CIs are a seed-level Monte-Carlo bootstrap on one day, not a generalization
+CI; days A and B are two point estimates. The machine-regenerated table is `paper/tab1_ablation.md`.
 
-The study is deliberately explicit about its boundaries: validation is on crypto L2 data only
-and a single venue, and the fill ground truth is inference-based rather than observed from true
-order identities. These constraints are stated openly; each is a candidate for extension in
-future work with L3 feeds and multi-venue, multi-asset data.
+| subject | fill ΔPnL (A) | fill ΔPnL (B, held-out) | impact ΔPnL (A / B) | latency ΔPnL (A / B) |
+|---|---|---|---|---|
+| OFI-taker | **+0.00** det. | **+0.00** det. | −3.80 / −2.16 (sig) | 0.00 / 0.00 |
+| MM(k=20) | +1.81 [1.45,2.13] sig | **+24.92** [24.54,25.28] sig | −3.91 / −1.22 (sig) | −0.16 / +0.31 (ns) |
+| MM(k=40) | +2.80 [2.27,3.27] sig | **+21.78** [21.35,22.20] sig | −1.91 / −0.53 (sig) | −0.54 / +0.20 (ns) |
+| MM(k=60) | **−2.38** [−2.86,−1.87] sig | **+14.53** [14.15,14.89] sig | −1.17 / −1.05 (sig) | −0.24 / −0.22 (ns) |
+| MM(k=80) | **−7.16** [−7.64,−6.70] sig | **+9.82** [9.41,10.23] sig | −1.27 / −0.58 (A sig) | +0.62 / −0.30 (ns) |
+| RL-MM | +7.43 [7.02,7.83] sig | **+21.63** [21.20,22.04] sig | −3.29 / −1.68 (sig) | −0.07 / −0.16 (ns) |
+
+![PnL across the realism ablation `{naive → +fill → +fill+latency → +fill+latency+impact}`, one
+panel per strategy, calibration day A and held-out day B overlaid with seed-dispersion bands. The
+fill/queue step is the dominant correction for every maker and is exactly zero for the
+taker.](../experiments/p4_waterfall.png){width=92%}
+
+Three findings, separated by how well they survive the held-out day. **(i) The fill/queue model is
+the dominant correction, and its significance transfers.** For every maker, on both days, replacing
+the naive trade-through rule with the calibrated P(fill | queue) model is a significant PnL
+correction, never negligible; on day B it is a large positive correction (+9 to +26 USDT against
+naive bases of −24 to −65), i.e. the naive backtest *understates* maker PnL by 15–40%. The queue
+model fills resting orders probabilistically while they wait, not only on a full trade-through,
+yielding more fills at the maker's favourable price; the magnitude scales with how much a strategy
+rests in the queue. **(ii) The taker's structural immunity is exact and transfers perfectly.** The
+OFI-taker's fill and latency corrections are *identically zero* on both days — a strategy that
+crosses the spread fills at the touch regardless of queue position — while only its own impact bites
+(−3.80 day A, −2.16 day B). This is the sharpest cross-strategy contrast in the paper. **(iii) The
+*sign* of the fill correction for wide makers does not transfer — an honest negative result.** On
+day A the correction flipped sign with maker width (helping tight makers, hurting wide ones); on day
+B it is positive for every width, decreasing monotonically but never crossing zero. The clean day-A
+sign-flip is therefore a day-specific artifact, which we demote; what survives is the truer
+statement that the correction's *magnitude* is strategy- and regime-dependent, is *exactly zero* for
+takers, and its *sign* for wide makers is not stable across days. Impact is a consistent small
+negative correction wherever significant; latency is second-order, rarely significant on either day.
+The learned maker behaves as a tight, aggressive maker, confirming the fill-sensitivity fingerprint
+is a property of quoting behaviour, not of hand-chosen parameters.
+
+The practical headline: the fill-model correction alone is worth ≈ +0.6 to +1.2 bps of traded
+notional for makers on a held-out day, is significant across seeds for every maker, and is exactly
+zero for takers — so a backtest's realism budget should be spent where the strategy actually
+interacts with the book.
+
+## 6. The L3 equity anchor (NASDAQ AAPL)
+
+The level-2 no-go of §4 is a statement about the *data*, not the simulator: where an independent
+fill ground truth exists, the fill model *can* be validated. Message-level **level-3** data provides
+it. We use the free LOBSTER sample for NASDAQ **AAPL on 2012-06-21** (level-10 ITCH reconstruction),
+re-using the identical Rust book, replay, and backtest — only the data adapter and a set of
+instrument parameters change. Three equity mechanics are set from first principles rather than
+inherited from the crypto configuration: LOBSTER prices are integer dollars × 10⁴, so quoting
+granularity is a **penny** and PnL is reported in dollars by dividing out that scale; orders are
+**100-share** lots with bounded inventory; and the 2012 NASDAQ maker–taker schedule pays a
+**per-share rebate** for displayed liquidity (maker +\$0.0020/share, taker −\$0.0030/share), modelled
+with the correct sign. The probe is an **at-the-touch** maker, appropriate for a one-penny-spread
+stock, and trades are reconstructed from LOBSTER visible executions only.
+
+We reconstruct the *true* fills of this maker from order-by-order ground truth. LOBSTER tags every
+message with the `order_id` and size of the resting order it affects, which we replay into a
+per-order FIFO book — one remaining-size entry per live order and a price–time queue per level. The
+maker is injected as a virtual order joining the back of its quoted level; at placement we record
+the shares resting ahead of it, decrement them only on cancellations or executions of those *ahead*
+orders, and once they reach zero the maker is at the front and subsequent executed volume at its
+price fills it. The resulting `PnL_real` is *measured* from the real sequence of real orders ahead
+of the maker rather than *defined* by the simulator, so it is the independent ground truth the §4
+no-go identifies as the only escape, and `g(cfg) = |PnL_cfg − PnL_real|` becomes a genuine
+measurement rather than the identity `g(naive) ≡ 0`. We state the data bounds up front: level-10
+LOBSTER is incomplete, so shares ahead that cannot be attributed to an observed order id are
+anonymous, and any fill whose ahead-shares were not fully observed is flagged out-of-window; we take
+the in-window value as the headline because contaminated fills are optimistic, and we note that the
+in-window subset is itself selection-biased toward small-queue states, so a small in-window
+`g(naive)` indicates low statistical power, not a return of degeneracy. The naive arm is validated by
+a byte-exact reproduction of the independent equity backtest's naive PnL.
+
+We then add the calibrated fill model as a third arm and ask the question the whole L3 detour is
+for: does adding a realism component move the backtest *closer* to the truth? The at-the-touch maker
+is run under three fill rules on one shared book, clock, and quote, at zero latency — **naive**
+trade-through, **+fill** (the calibrated probabilistic model), and the **true-FIFO** ground truth.
+To avoid a target mismatch the fill model is calibrated with the *same* true-FIFO rule that defines
+`PnL_real`, fit as an isotonic `P(fill | queue_fraction)` on the **morning** session (to 12:45) and
+evaluated out-of-sample on the **afternoon**, using in-window labels only. Confidence intervals are a
+block bootstrap over fifteen-minute afternoon blocks of the running equity increments (fills are
+serially correlated), nested with the `+fill` arm's fill-draw seed.
+
+![The L3 equity anchor on NASDAQ AAPL, 2012-06-21 (afternoon, out-of-sample): afternoon PnL under
+the naive, calibrated +fill, and true-FIFO fill rules with block-bootstrap gap confidence
+intervals; the adverse-selection markout at +1 s/+10 s; and the afternoon fill counts. The +fill bar
+sits between the naive over-fill and the true queue.](../experiments/p6_l3_anchor.png){width=98%}
+
+On AAPL 2012-06-21 the naive proxy predicts an afternoon PnL of **−\$7,232**, the true FIFO queue
+gives **+\$719** (in-window headline; −\$1,884 over all fills), and the calibrated model gives
+**+\$3,003** (mean over 32 seeds, seed s.d. \$1,762). The gap to ground truth therefore falls from
+**g(naive) = \$7,950** (95% block-bootstrap CI [\$4.0k, \$12.1k]) to **g(+fill) = \$2,284** ([\$0.1k,
+\$7.6k]): the fill model **closes the gap**, with block-bootstrap probability **0.98** that
+`g(+fill) < g(naive)`. The mechanism is explicit in the fill counts — the naive proxy books **2,425**
+afternoon fills to the true queue's **175** (a 14× over-fill from assuming front-of-queue), the
+calibrated arm **57** — and in the markout panel, where naive fills are more adversely selected than
+true-queue fills at both +1 s and +10 s. This is the first result in the study to measure, against an
+independent ground truth, a realism component *reducing* backtest error rather than merely *moving*
+PnL. We report the regime that occurred without overclaiming it: the result is a single equity day,
+the `+fill` interval is wide with its lower edge near zero, and had `g(+fill) ≥ g(naive)` we would
+have reported that straight — the sensitivity decomposition (§5) and the L2 no-go (§4) are the
+load-bearing contributions and stand regardless.
+
+## 7. Limitations, Reproducibility, and Conclusion
+
+We are deliberately loud about the study's boundaries. The sensitivity decomposition of §5 is
+validated on a single instrument, a single venue, and level-2 data, on which — as §4 proves — a fill
+model cannot be validated against an independent ground truth at all; what §5 measures is the signed
+PnL correction each assumption applies and whether it replicates out-of-sample, not a closing of the
+reality gap. The L3 anchor of §6 is one equity day reconstructed from level-10 LOBSTER data, whose
+depth truncation we convert into an explicit in-window completeness bound. That anchor carries three
+specific bounds: the `+fill` model is calibrated at the strategy's *operating point* (queue fraction
+≈ [0.5, 1.0]) and would need a wider-support fit for a strategy that rests deeper; the block-bootstrap
+intervals are wide at roughly thirteen afternoon blocks and reported at that width; and the
+gap-closing *direction* holds for this day and strategy while its *magnitude* is weakly identified.
+A multi-day, full-depth **Databento MBO** replication — true `order_id` on every fill, a full-depth
+opening snapshot, and held-out days — is the planned confirmation and the one place the project's $0
+data budget would need to be relaxed. The fill model itself conditions on side and queue fraction
+only, at a single one-second memoryless horizon; conditioning on richer market state and using the
+full multi-horizon curve set (e.g. the survival-analysis approach of Arroyo et al.,
+arXiv:2306.05479) is a natural extension the labeling pipeline already supports.
+
+**Reproducibility.** Every number and figure regenerates from free data with the committed code. The
+Rust core builds and self-checks with `cd core && cargo test && cargo build --release` (39 tests,
+including a byte-exact regression pinning the naive L3 arm to the independent equity backtest). TAB-1
+and the waterfall come from the 100-seed ablation (`make ablation`, then
+`experiments/figures/p4_ablation_figs.py`; the ≈1.5–2 h sweep's parquet outputs are kept so plotting
+never re-runs it). The L3 anchor regenerates with `cargo build --release --bin true_fill` →
+`scripts/p6_fill_calibrate_aapl.py` → `scripts/p25_gen_fill_tables.py --emit-runtime
+data/aapl_fill_table.txt` → `experiments/figures/p6_l3_anchor.py`, and this PDF with `make paper`
+(pandoc + tectonic). Data are free Tardis.dev BTCUSDT CSVs (via `scripts/p0_convert.py`) and the free
+LOBSTER AAPL sample (via `scripts/p6_lobster_convert.py`); stochastic components use a seeded
+`xorshift64*` generator, with the `+fill` sweep on spaced-odd seeds to avoid a known collision.
+Software: Rust/cargo, Python 3.12 (uv), polars, scikit-learn 1.9.1, scipy, matplotlib, numba;
+hardware target an 8 GB Apple M2, no GPU required.
+
+**Conclusion.** We have presented an open, independently-ablatable LOB simulator and four results: a
+strategy-dependent decomposition of which backtest assumption moves which strategy's PnL and by how
+much (§5); a named level-2 no-go theorem showing a fill model is *unvalidatable* on L2 because the
+only ground truth is byte-identical to the naive baseline (§4); one properly reconstructed level-3
+equity anchor on which a calibrated fill model measurably *reduces* backtest error against true
+order-ID FIFO ground truth, closing g(naive) = \$7,950 to g(+fill) = \$2,284 at block-bootstrap
+probability 0.98 (§6); and a reproducible, zero-cost pipeline that produces all of the above. The
+practical message is that a backtest's realism budget should be spent where the strategy actually
+interacts with the book — the fill/queue model for makers, impact for takers — and that where an
+independent ground truth exists, spending it there is measurably worth it.
+
+## Appendix A. Generative counterfactual order flow
+
+The generative module of §3.6 samples each successive market event from a learned distribution
+conditioned on the recent event history and the current book, so that inserting the agent's orders
+into the conditioning changes the simulated market's subsequent behaviour — the one feedback channel
+the parametric impact kernel cannot capture. The model (TRADES; Berti et al., arXiv:2502.07071) is
+formulated for level-3 message data, whereas public crypto feeds are level-2, so we synthesize a
+level-3-equivalent stream from level-2 dynamics (a level-quantity increase → a submission, a decrease
+→ a cancellation or deletion, a trade print → an execution), pairing each synthesized event with the
+contemporaneous top-ten book. Because order identities are unobservable at level 2, the
+cancellation-versus-execution attribution is inferred, making the synthesized cancellation rate an
+upper bound; we treat the realism of the stream as an empirical question rather than assert it. The
+model is scoped to ≈10 M parameters and trained on free-tier cloud GPUs at no monetary cost; the
+shipped checkpoint was trained on NASDAQ `INTC` message data. Training uses a per-feature standardized
+representation that is exactly invertible, and the convenience observables (mid, spread, imbalance,
+VWAP) are recomputed from the recovered book by the identical arithmetic used on the real data, so
+any measured divergence reflects book geometry rather than a metric mismatch.
+
+We score realism by the two-sample Kolmogorov–Smirnov distance on each microstructure stylized fact
+— spread, standardized event-time mid-return, order size, inter-arrival time, volume imbalance —
+plus the gap in excess kurtosis and in the long-memory trade-sign autocorrelation slope; the KS
+statistic is distribution-free, bounded in [0,1], with an interpretable real-vs-real floor near zero.
+In a *conditional* mode (each event sampled from a real 256-event context and paired with the real
+book), every book-derived fact is matched by construction, so the informative tests are the two
+quantities the model emits: on a 3,000-event held-out sample from a five-epoch model these stand at
+KS(size) = 0.43 and KS(dt) = 0.55, far from the floor. We report this as an explicit lower-bound
+checkpoint — it validates the full generate → de-normalize → score pipeline while showing that flow
+realism needs substantially more training — which is why the generative component is an illustrative
+appendix module and not part of the headline results.

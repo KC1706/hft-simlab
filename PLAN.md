@@ -4,7 +4,7 @@
 and measure exactly which realism components (queue model, latency model, impact feedback) close
 that gap, by how much. The measurement itself is the publishable research contribution.
 
-> **CURRENT STATUS (2026-12-11) — publication pivot; Steps 1–5 DONE + TESTED (Step 5 pending commit + manual test), Step 6 next.**
+> **CURRENT STATUS (2026-12-15) — publication pivot; Steps 1–6 ALL DONE + TESTED. Roadmap complete; next is P6.3 (multi-day Databento MBO, needs data budget) + arXiv/workshop submission.**
 > After a 3-reviewer audit, the paper is reframed (the crypto-L2 metric is degenerate, Entry 19): the
 > contribution is now an **open ablatable simulator + a strategy-dependent PnL-sensitivity
 > decomposition + a named L2 no-go result + one properly reconstructed L3 equity anchor** (P6.2 done
@@ -57,9 +57,16 @@ that gap, by how much. The measurement itself is the publishable research contri
 > headline/selection bias = low power; operating-point calibration; report-whichever-regime). Figure
 > `experiments/p6_l3_anchor.png`; data (gitignored, regenerable) `data/aapl_fill_table.txt` +
 > `experiments/data/p6/{aapl_fill_labels,aapl_fill_model,l3_anchor,l3_anchor_summary}.*`.
-> **Next: Step 6** — final assembly: §7 limitations + reproducibility statement, sync `paper_clean.md`,
-> `make paper` PDF, ~8pp page-budget pass. `data/aapl_2012-06-21.npz` is regenerable via the converter
-> command in JOURNAL Entry 23 (gitignored).
+> **Step 6** (P5 final assembly) is COMPLETE + TESTED — JOURNAL Entry 26. `DRAFT.md` §7 written as prose
+> + reproducibility statement; `paper_clean.md` re-synced to the real Step 3–5 results (abstract headline,
+> real §4/§5, new §6 L3-anchor with FIG-11, §7, generative model → Appendix A); `make paper` target added
+> (`pandoc` + `tectonic`, STIX Two fonts + `paper/preamble.tex` for Unicode math) → `paper/paper.pdf`
+> (12pp single-column ≈ 7pp two-column ACM; 7 data figures embedded; zero missing-glyph warnings). The
+> ~8pp "budget" is met in the venue's two-column format; single-column is kept as the pre-ACM-conversion
+> preprint (two-column conversion is deferred to submission per DRAFT.md). `data/aapl_2012-06-21.npz` is
+> regenerable via the converter command in JOURNAL Entry 23 (gitignored).
+> **Roadmap complete. Remaining is outside the simulator build:** P6.3 multi-day Databento MBO replication
+> (the one item needing a data budget) and the arXiv endorsement + ICAIF-workshop submission.
 
 **Working protocol (non-negotiable):**
 1. Claude implements a step.

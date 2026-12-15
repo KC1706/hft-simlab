@@ -545,22 +545,69 @@ interacts with the book.*
 > contributions and stand regardless of which way this single-day anchor falls. A multi-day,
 > full-depth (Databento MBO) replication is the natural next step (§7).
 
-## 7. Limitations & Conclusion ◻
-- Crypto-L2-only validation for the sensitivity study; single-venue; the L3 anchor is a single
-  equity day with level-10 truncation (a measured in-window-completeness bound) — be loud about
-  these, reviewers respect it.
-- **L3 anchor, specific bounds:** (i) the `+fill` model is calibrated at the *operating point* — the
-  at-the-touch maker lives at queue fraction ≈ [0.5, 1.0], so the fitted curve is supported there and
-  flat-clipped elsewhere; this is the regime the strategy queries, but a different strategy would need
-  a wider-support fit. (ii) The block bootstrap resamples 15-minute equity-increment blocks; with ~13
-  afternoon blocks the CIs are wide (honestly so). (iii) The gap-closing result holds for *this* day
-  and strategy; a multi-day, full-depth **Databento MBO** replication (true `order_id` on every fill,
-  full-depth seed snapshot, held-out days) is the planned confirmation (P6.3).
-- **Future work (fill model):** the shipped fill model conditions on side and queue fraction only,
-  at a single 1 s horizon applied as a memoryless hazard. Conditioning the fill surface on richer
-  market state (spread, short-horizon volatility, OFI) and using the full multi-horizon curve set —
-  e.g. the survival-analysis approach of arXiv 2306.05479 — is a natural extension; our labeling
-  pipeline already records the data needed to fit it.
+## 7. Limitations, Reproducibility & Conclusion ◑ — *Step 6 (2026-12-15)*
+
+> **Draft prose (v1, 2026-12-15):**
+
+**Limitations.** We are deliberately loud about the study's boundaries, because a reviewer trusts a
+paper that states them first. The sensitivity decomposition of §5 is validated on a single
+instrument (BTCUSDT perpetual futures), a single venue, and level-2 data, on which — as §4 proves —
+a fill model cannot be validated against an independent ground truth at all; what §5 measures is the
+*signed PnL correction* each assumption applies and whether it replicates on a held-out day, not a
+closing of the reality gap. The L3 anchor of §6 is one equity day (NASDAQ AAPL, 2012-06-21)
+reconstructed from level-10 LOBSTER data, whose depth truncation we convert into an explicit
+in-window completeness bound rather than ignore.
+
+The anchor result carries three specific bounds. First, the `+fill` model is calibrated at the
+strategy's *operating point*: the at-the-touch maker lives at queue fraction ≈ [0.5, 1.0], so the
+fitted curve is supported there and flat-clipped elsewhere — correct for the regime this strategy
+queries, but a strategy that rests deeper would need a wider-support fit. Second, the confidence
+intervals come from a block bootstrap over fifteen-minute equity-increment blocks; with roughly
+thirteen afternoon blocks they are wide, and we report them at that width rather than narrow them by
+an i.i.d. assumption the serially-correlated fills would violate. Third, the gap-closing direction
+holds for *this* day and strategy; the magnitude is weakly identified (the `+fill` CI lower edge
+sits near zero), exactly the low-power regime the in-window selection bias predicts. A multi-day,
+full-depth **Databento MBO** replication — true `order_id` on every fill, a full-depth opening
+snapshot, and held-out days — is the planned confirmation (P6.3) and the single place where the
+project's $0 data budget would need to be relaxed.
+
+The shipped fill model itself conditions on side and queue fraction only, at a single one-second
+horizon applied as a memoryless hazard. Conditioning the fill surface on richer market state
+(spread, short-horizon volatility, order-flow imbalance) and using the full multi-horizon curve set
+— for instance the survival-analysis approach of Arroyo et al. (arXiv:2306.05479) — is a natural
+extension; the labeling pipeline already records the data needed to fit it.
+
+**Reproducibility.** Every number and figure regenerates from free data with the committed code.
+The Rust core builds and self-checks with `cd core && cargo test && cargo build --release` (39
+tests, including a byte-exact regression pinning the naive L3 arm to the independent equity
+backtest). The sensitivity table (TAB-1) and waterfall (FIG-9) come from the 100-seed ablation,
+`make ablation` then `experiments/figures/p4_ablation_figs.py` (the seed sweep is ≈1.5–2 h; its
+`results.parquet`/`results_dayB.parquet` are kept so plotting never re-runs it). The L3 anchor
+(FIG-11) regenerates with the four-command chain `cargo build --release --bin true_fill` →
+`scripts/p6_fill_calibrate_aapl.py` (morning, in-window, true-FIFO labels → isotonic
+`P(fill | queue_fraction)`) → `scripts/p25_gen_fill_tables.py --emit-runtime data/aapl_fill_table.txt`
+→ `experiments/figures/p6_l3_anchor.py` (afternoon out-of-sample, 32 seeds, fifteen-minute
+equity-increment block bootstrap, N_boot = 5000). The preprint PDF is `make paper` (pandoc +
+tectonic). Data provenance: BTCUSDT L2+trades are free first-of-month Tardis.dev CSVs converted by
+`scripts/p0_convert.py`; the equity anchor is the free LOBSTER sample for AAPL 2012-06-21, converted
+by `scripts/p6_lobster_convert.py` (the intermediate `.npz` is gitignored but regenerable — command
+in JOURNAL Entry 23). Stochastic components are seeded deterministically with a `xorshift64*`
+generator; the `+fill` seed sweep uses spaced-odd seeds `2i+1` to avoid a known `|1` collision in
+that generator. Software: Rust/cargo, Python 3.12 (uv), polars, scikit-learn 1.9.1, scipy,
+matplotlib, numba; pandoc and tectonic for the PDF. Hardware target is an 8 GB Apple M2; nothing
+here requires a GPU (the appendix generative model trains on free-tier cloud GPUs).
+
+**Conclusion.** We have presented an open, independently-ablatable LOB simulator and used it for
+four results: a strategy-dependent decomposition of *which* backtest assumption moves *which*
+strategy's PnL and by how much (§5); a named level-2 no-go theorem showing that a fill model is
+*unvalidatable* on L2 because the only available ground truth is byte-identical to the naive
+baseline (§4); one properly reconstructed level-3 equity anchor on which a calibrated fill model
+measurably *reduces* backtest error against true order-ID FIFO ground truth, closing
+`g(naive) = $7{,}950` to `g(+fill) = $2{,}284` with block-bootstrap probability 0.98 (§6); and a
+reproducible, zero-cost pipeline that produces all of the above. The central practical message is
+that a backtest's realism budget should be spent where the strategy actually interacts with the
+book — on the fill/queue model for makers, on impact for takers — and that where an independent
+ground truth exists, spending it there is measurably worth it.
 
 ---
 

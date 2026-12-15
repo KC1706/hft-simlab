@@ -2707,5 +2707,73 @@ CLOSES**) matches the numbers. Spot-check the honesty: the `+fill` CI lower edge
 low power) and the markout panel shows naive more adversely selected than real.
 
 ---
-*(Next entry: Step 6 — final assembly: §7 limitations + reproducibility statement, sync `paper_clean.md`,
-`make paper` PDF, page-budget pass.)*
+
+## Entry 26 — Step 6 (P5): final assembly — turning the work into a preprint (2026-12-15)
+
+### 1. What was done
+The research was finished at Entry 25; this step turns it into a thing a stranger can read and
+reproduce — a **preprint PDF**. Three pieces of writing and one piece of build plumbing: (i) `DRAFT.md`
+§7 was written out as prose with a **reproducibility statement** and a conclusion; (ii) `paper_clean.md`
+— the submission-ready clean paper, which had gone stale on 2026-12-02 before Steps 3–5 even existed —
+was re-synced to the real results (abstract headline number, real §4/§5, a new §6 L3-anchor section,
+§7, and the generative model demoted from two body sections to one Appendix A); (iii) a `make paper`
+target was added that renders the markdown to `paper/paper.pdf` with `pandoc` + `tectonic`; (iv) a
+page-budget pass. The output is 12 pages single-column (≈7 in the two-column ACM format the venue uses),
+all seven data figures embedded, every glyph rendering.
+
+### 2. The theory: what makes a result a *publication*, and what it costs
+A finished experiment and a finished paper are different artifacts. The experiment is true once; the
+paper has to make it *checkable by someone who doesn't trust you*. That is the whole point of the
+**reproducibility statement**: it names the exact command chain (`cargo test` → the calibrate/emit/figure
+chain → `make paper`), the software versions, the data provenance (free Tardis.dev CSVs + the free
+LOBSTER sample), and the seed convention, so the reader can regenerate every number without asking us
+anything. A reviewer trusts a paper in proportion to how little it asks them to take on faith.
+
+The money question is worth stating plainly because it shaped every choice: **a q-fin.TR arXiv preprint
+and an ICAIF-workshop submission cost \$0.** arXiv is free to host (it needs a one-time *endorsement* —
+an email to an author you cite — which is a formality, not a fee); the PDF toolchain (`pandoc` +
+`tectonic`) is open-source and already installed; the data is free. The *only* place money would ever
+enter is a top-journal-tier dataset — multi-day, multi-instrument L3 (Databento MBO) — which §7 already
+scopes as future work (P6.3), not as something this paper needs. So "production-grade" here means
+*reviewable preprint*, and that tier is genuinely zero-cost. That is why the generative model is an
+appendix and not a headline: it is an honest but under-trained module (KS(size)=0.43, far from the
+real-vs-real floor), and a paper's credibility comes from being loud about what is and isn't load-bearing.
+
+### 3. The build, and two bugs worth remembering
+`pandoc`'s default LaTeX path uses Latin Modern, which silently **drops Unicode math glyphs** (≈, ∈, √,
+≡, β, κ, superscripts) — the symbols just vanish from the PDF with only a warning. Because `tectonic` is
+XeTeX-based, the fix is a Unicode-aware font: **STIX Two Text + STIX Two Math** (a family built for
+scientific publishing), plus a 4-line `preamble.tex` that maps the handful of *text-mode* operators
+(≈ ∈ √ →, which live in the "mathematical operators" block that text fonts omit) onto the math font via
+`newunicodechar`. Lesson: on a math-heavy document, always grep the build log for "Missing character"
+rather than trusting a zero exit code. Second bug: `--number-sections` stacked pandoc's auto-numbers
+("0.2") on top of the manual "1./2." in the headers — dropping the flag fixed it and, as a bonus, cut
+two pages. A two-column trial was abandoned on purpose: pandoc renders the results table as a `longtable`
+which is illegal in two-column mode, and the wide multi-panel figures would need `figure*` spanning —
+both are part of the ACM-template conversion `DRAFT.md` defers to submission time, not this step.
+
+### 4. Papers / references used
+No new research paper; the citations already in the draft (Hamdan–Sirignano 2403.02572, Bouchaud *TQP*,
+Harris ch. 6, Künsch 1989, TRADES 2502.07071, Arroyo 2306.05479 as the future-work survival-analysis
+extension) carry through. The methodological "reference" this step leans on is the norm of a
+reproducibility statement — the discipline, from the ML-reproducibility-checklist tradition, of shipping
+the recipe alongside the result.
+
+### 5. Deliverables
+`Makefile` (`paper` target), `paper/preamble.tex` (new), `paper/paper.pdf` (new, committed so the
+preprint lives in-repo), `paper/paper_clean.md` (re-synced), `paper/DRAFT.md` §7 (prose + reproducibility).
+Docs: this entry, README P5 row → ✅ + `make paper` in Reproduce, PLAN status (Steps 1–6 done),
+FIGURES.md (figures marked placed). The old `paper/HFT-SimLab_ReadyGap.pdf` (Sept, stale framing) is
+superseded by `paper/paper.pdf`.
+
+**Manual test (Step 6):** from repo root run `make paper`; it must build `paper/paper.pdf` with **no
+"Missing character" warnings** (`make paper 2>&1 | grep -c "Missing character"` → 0). Open the PDF and
+check it reads as one coherent paper: the abstract states the gap-closing number, §5 has the ablation
+table + waterfall, **§6 is the L3 anchor with FIG-11 and the g(naive) \$7,950 → g(+fill) \$2,284
+result**, §7 has a reproducibility statement whose command chain matches what you just ran, and the
+generative model is Appendix A. The headline (a calibrated fill model *closes* the gap) should match
+FIG-11. `cd core && cargo test` still shows 39 passing (no code changed this step).
+
+---
+*(Project roadmap complete: Steps 1–6 done. Next work, when resumed, is the P6.3 multi-day Databento MBO
+replication — the one item needing a data budget — and the arXiv endorsement + workshop submission.)*

@@ -1,0 +1,7 @@
+% Map the few math operators that STIX Two *Text* omits onto the math font (STIX Two Math),
+% so they render when they appear in running text rather than in a math environment.
+\usepackage{newunicodechar}
+\newunicodechar{→}{\ensuremath{\rightarrow}}
+\newunicodechar{∈}{\ensuremath{\in}}
+\newunicodechar{√}{\ensuremath{\surd}}
+\newunicodechar{≈}{\ensuremath{\approx}}

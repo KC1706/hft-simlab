@@ -6,6 +6,13 @@ Convention: `FIG-<n>` referenced from `DRAFT.md` as `[FIG-n]`. Each spec has: pu
 visual content, data source (which phase produces it), draft caption, and design notes.
 Status: ◻ not produced · ◐ data exists, plot drafted · ✓ camera-ready.
 
+> **Placed in the preprint (Step 6, 2026-12-15).** Seven rendered data figures are embedded in
+> `paper/paper.pdf` via `make paper`: FIG-10/`p13_stylized_facts` (§3.1), the `p0_baseline_equity`
+> baseline (§3.1), FIG-4/`p22_fill_curves`+`p22_reliability` (§3.2), FIG-5/`p23_latency_*` (§3.3),
+> FIG-6/`p24_*` (§3.4), FIG-9/`p4_waterfall` (§5), and **FIG-11/`p6_l3_anchor` (§6)**. The schematic
+> figures (FIG-1/2/3/8) remain ◻ and are left as placeholders for the ACM-template conversion at
+> submission time.
+
 ---
 
 ## FIG-1 ◻ — System architecture / the ablatable simulation stack

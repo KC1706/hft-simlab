@@ -33,7 +33,7 @@ learning journal (theory + papers + every design decision, written as the projec
 | **P4** | MM/taker/RL ablation, held-out Day B, bootstrap CIs — **reframed** (see below) | ✅ |
 | **P6.1** | LOBSTER ITCH convert + book-parity; level-10 incompleteness finding | ✅ |
 | **P6.2** | Equity-correct backtest + LOBSTER trades (pt 1); true order-ID FIFO fills → independent `PnL_real` (pt 2, 39 tests + byte-exact cross-check); **L3 anchor (pt 3): naive vs calibrated-`+fill` vs true-FIFO — g(naive) $7.9k CLOSES to g(+fill) $2.3k on AAPL afternoon, block-bootstrap P=0.98 (FIG-11)** | ✅ |
-| **P5** | Write-up & open-source release (publication pivot in progress) | ◐ |
+| **P5** | Write-up: reproducible preprint built (`make paper` → 12pp, 7 figures; §6 L3-anchor + §7 reproducibility); arXiv/workshop submission next | ✅ |
 
 > **Publication pivot (2026-12-01, after a 3-reviewer audit).** The crypto-L2 metric is degenerate
 > (`g(naive)=0` by construction — Journal Entry 19), so the paper is reframed from "measuring the
@@ -71,6 +71,9 @@ uv venv && uv pip install -r requirements.txt   # polars, scikit-learn, matplotl
 
 # 4. Data: download Tardis.dev free first-of-month BTCUSDT L2+trades, then
 python scripts/p0_convert.py    # → data/*.npz
+
+# 5. Build the preprint PDF (pandoc + tectonic; figures from experiments/)
+make paper                      # → paper/paper.pdf
 ```
 
 Hardware target: Apple M2, 8 GB RAM. Budget: $0 (free Tardis.dev data + Kaggle free-tier GPU for Phase 3).
