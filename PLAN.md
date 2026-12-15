@@ -4,7 +4,7 @@
 and measure exactly which realism components (queue model, latency model, impact feedback) close
 that gap, by how much. The measurement itself is the publishable research contribution.
 
-> **CURRENT STATUS (2026-12-11) — publication pivot; Steps 1–4 DONE + COMMITTED + TESTED, Step 5 next.**
+> **CURRENT STATUS (2026-12-11) — publication pivot; Steps 1–5 DONE + TESTED (Step 5 pending commit + manual test), Step 6 next.**
 > After a 3-reviewer audit, the paper is reframed (the crypto-L2 metric is degenerate, Entry 19): the
 > contribution is now an **open ablatable simulator + a strategy-dependent PnL-sensitivity
 > decomposition + a named L2 no-go result + one properly reconstructed L3 equity anchor** (P6.2 done
@@ -41,10 +41,25 @@ that gap, by how much. The measurement itself is the publishable research contri
 > exactly order 16914630 (100 sh, submitted 34208.483) ahead; its execution at 34209.780716781
 > drained the queue and the subsequent sweep (42+40+18) filled our 100-lot — matching the per-fill
 > output exactly. Committed via `feat(p6.2): true order-ID FIFO fills + independent PnL_real`
-> (no Claude attribution). **Next: Step 5** — the anchor result: naive vs calibrated-fill vs
-> true-FIFO gap decomposition, block-bootstrap CIs, render FIG-11 from the logged
-> `experiments/data/p6/true_fill.parquet` (gitignored, regenerable via `p6_true_fill.py`).
-> `data/aapl_2012-06-21.npz` is regenerable via the converter command in JOURNAL Entry 23 (gitignored).
+> (no Claude attribution).
+> **Step 5** (L3 part 3: the three-way anchor result) is COMPLETE + TESTED (pending commit + manual
+> test) — JOURNAL Entry 25, DRAFT §6 results (v2), FIG-11. Added to `true_fill` (additive, default-off;
+> committed Entry-24 run byte-identical, 39 cargo tests pass): a calibrated `+fill` third arm
+> (`--fill-table`+`--seed`, same `queue_frac=depth/(depth+lot)` + `schedule_fill_time` exp-hazard +
+> `Xor64` as `backtest.rs`), `--quote-window A-B` (ms-since-midnight quoting gate, book warmed from the
+> open), and `--emit-labels` (FIFO fill labeler). Chain: `scripts/p6_fill_calibrate_aapl.py`
+> (morning, in-window, FIFO labels → isotonic `P(fill|queue_frac)`) → `p25 --emit-runtime
+> data/aapl_fill_table.txt` → `experiments/figures/p6_l3_anchor.py` (afternoon out-of-sample, 32 seeds,
+> 15-min **equity-increment block bootstrap**). **Result (AAPL 2012-06-21 afternoon):**
+> PnL_naive=−$7,232, PnL_+fill=+$3,003 (seed sd $1,762), PnL_real(in-window)=+$719 →
+> **g(naive)=$7,950 [CI $4.0k–12.1k] CLOSES to g(+fill)=$2,284 [CI $0.1k–7.6k], block-bootstrap
+> P=0.98** — the first measured error-*reduction* in the project. Honesty rails held (in-window
+> headline/selection bias = low power; operating-point calibration; report-whichever-regime). Figure
+> `experiments/p6_l3_anchor.png`; data (gitignored, regenerable) `data/aapl_fill_table.txt` +
+> `experiments/data/p6/{aapl_fill_labels,aapl_fill_model,l3_anchor,l3_anchor_summary}.*`.
+> **Next: Step 6** — final assembly: §7 limitations + reproducibility statement, sync `paper_clean.md`,
+> `make paper` PDF, ~8pp page-budget pass. `data/aapl_2012-06-21.npz` is regenerable via the converter
+> command in JOURNAL Entry 23 (gitignored).
 
 **Working protocol (non-negotiable):**
 1. Claude implements a step.

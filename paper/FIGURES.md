@@ -177,9 +177,18 @@ day (not a generalization CI); at `naive→+fill` the naive arm is deterministic
 one-sample CI on `+fill`; the taker's fill/latency effects are exact (deterministic) zeros. One
 command regenerates it from the committed parquet.
 
-## FIG-11 ◻ — THE L3 EQUITY ANCHOR: naive proxy vs true order-ID FIFO fills (the §4 escape)
-**Section:** 6 · **Produced by:** `experiments/figures/p6_l3_anchor.py` (Step 5), reading the committed
-`experiments/data/p6/true_fill.parquet` + `true_fill_summary.json`.
+## FIG-11 ◑ — THE L3 EQUITY ANCHOR: naive vs calibrated +fill vs true order-ID FIFO fills (the §4 escape)
+**Section:** 6 · **Produced by:** `experiments/figures/p6_l3_anchor.py` (Step 5) — RENDERED. It runs
+`true_fill --quote-window <afternoon>` for the naive+real arms and across 32 seeds with
+`--fill-table data/aapl_fill_table.txt` for the calibrated `+fill` arm, then block-bootstraps the gaps.
+Outputs: `experiments/p6_l3_anchor.png`, `experiments/data/p6/l3_anchor.parquet` +
+`l3_anchor_summary.json`. (Step-4 `true_fill.parquet` remains the full-day record; Step 5 evaluates the
+afternoon out-of-sample slice.)
+**Result (AAPL 2012-06-21, afternoon):** PnL_naive=−$7,232, PnL_+fill=+$3,003 (seed s.d. $1,762),
+PnL_real(in-window)=+$719 → **g(naive)=$7,950 [CI $4.0k–12.1k] falls to g(+fill)=$2,284 [CI $0.1k–7.6k];
+gap CLOSES, block-bootstrap P=0.98.** Fills: naive 2,425 / +fill 57 / real 175.
+**Prior single-arm plan (superseded, kept for provenance):** read only the committed
+`true_fill.parquet` + `true_fill_summary.json`.
 **Data LOGGED IN STEP 4 (do not re-run the binary to plot):** `experiments/figures/p6_true_fill.py` →
 `experiments/data/p6/true_fill.parquet` — one tidy per-fill row for BOTH arms, columns
 `rule∈{real,naive}, fill_ts, side, tick, price, shares, mid_at_fill, markout_1s, markout_10s,

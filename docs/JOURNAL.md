@@ -2598,5 +2598,114 @@ and prints its queue-ahead lifecycle in seconds-since-midnight — e.g. our bid 
 **row-for-row** against `data/lobster_sample/AAPL_2012-06-21_34200000_57600000_message_10.csv`.
 
 ---
-*(Next entry: Step 5 — the L3 anchor result: naive vs calibrated-fill vs true-FIFO gap decomposition,
-block-bootstrap CIs, and FIG-11.)*
+
+## Entry 25 — Step 5 (P6.2 pt 3): the three-way L3 anchor — does realism *close* the gap? (2026-12-11)
+
+Entry 24 built the independent `PnL_real`. This step finally asks the question the whole project is
+named for: when you add a realism component to a backtest, does the backtest get *closer to the
+truth*, and by how much? We now run the at-the-touch maker under **three** fill rules — naive
+trade-through, the calibrated `+fill` model, and the true-FIFO ground truth — on one shared book, and
+measure `g(cfg) = |PnL_cfg − PnL_real|` for each. The answer, on AAPL 2012-06-21, is **yes, the gap
+closes** (g(naive) \$7.9k → g(+fill) \$2.3k, block-bootstrap P≈0.98) — the first measured
+error-*reduction* in the project, as opposed to the sensitivity *movements* of Phase 4.
+
+### 1. The theory: a fill model is a bet on your queue position, and now we can grade the bet
+A passive limit order's fate is decided by **price–time priority** (Harris, *Trading & Exchanges*,
+ch. 6 on order-precedence rules): at your price you fill front-to-back, so your fill probability is a
+function of how many shares rest *ahead* of you and how fast they leave. The naive backtest assumes
+that number is always zero (front of queue, so any trade-through fills you). A *calibrated fill model*
+is the honest middle ground: it does not know your exact queue position tick-by-tick, so it estimates
+`P(fill within τ | queue_fraction)` and draws fills from it (arXiv **2403.02572**, the fill-probability
+estimation method; Moallemi–Yuan on *why* queue position carries economic value — being at the back is
+precisely where your fills are the adverse ones). On L2 we could only ever *estimate* this curve and
+never check it, because the L2 feed never reveals who is ahead (that is the §4 no-go). L3 removes the
+blindfold: the same true-FIFO reconstruction that produced `PnL_real` can also **label** fills, so for
+the first time we can calibrate the fill model against the exact rule it is trying to approximate and
+then score all three rules against ground truth.
+
+The scoring needs an honest error bar. Fills are **serially correlated** (a quiet afternoon minute
+produces correlated fills; a volatile one, a cluster), so an i.i.d. bootstrap would badly understate
+the uncertainty. The standard fix is a **block bootstrap** (Künsch 1989): cut the afternoon into
+fifteen-minute blocks and resample *whole blocks* with replacement, preserving within-block
+dependence. The subtlety is *what* to resample: PnL is path-dependent through inventory, so I resample
+the **equity-increment** per block (Δ of the running mark-to-market `cash + position·mid`), which
+telescopes — Σ of the increments is exactly the day's PnL — so the bootstrap statistic and the point
+estimate are the same object (my first attempt reset inventory per block and the point estimate fell
+*outside* its own CI; the increment formulation fixed it). The `+fill` arm is stochastic, so the
+bootstrap is nested with its fill-draw seed.
+
+### 2. What was built
+**Rust — the `+fill` third arm, inside the existing `true_fill` engine** (`core/src/true_fill.rs`),
+so all three rules share one book, one clock and the same at-touch quote price (the Entry-24 integrity
+argument, now three-way):
+- `--fill-table T --seed S` turns on a probabilistic arm that uses the **identical** mechanics as the
+  P4 equity backtest (`core/src/bin/backtest.rs`): `queue_frac = depth/(depth+lot)`, look up
+  `P(fill|queue_frac)` on the Any/1 s curve, and convert it to a fill instant via a memoryless
+  exponential hazard (`schedule_fill_time`, copied verbatim with attribution) drawn from the same
+  `Xor64` generator. If the quote survives to that instant it fills a lot. Gated on its own inventory.
+- `--quote-window A-B` (ms since midnight) gates *quoting* to a slice while the book still reconstructs
+  from the full stream (the queue stays warm) — this is how morning-calibrate / afternoon-evaluate is
+  done without a cold mid-day book.
+- `--emit-labels` turns the engine into a FIFO fill **labeler**: at every grid step it logs the
+  at-touch quote's realized outcome (`queue_frac`, `filled` within its one-second life, `in_window`) —
+  the ground-truth training data for the fill model, under the *same* rule as `PnL_real`.
+- All three are additive and default-off: the committed Entry-24 run is byte-identical (verified:
+  `pnl_naive=−13677.7`, `n_fills_real=281`, and the `--match-backtest` invariant still prints
+  `−13635.500000`). 39 cargo tests still pass.
+
+**Python — calibration + the anchor:**
+- `scripts/p6_fill_calibrate_aapl.py`: run `--emit-labels`, keep **morning, in-window** labels, fit
+  isotonic `P(fill|queue_frac)` per side (the P2.2 estimator, now on FIFO labels), write the 12-curve
+  JSON; `scripts/p25_gen_fill_tables.py --emit-runtime` bakes it into `data/aapl_fill_table.txt`.
+- `experiments/figures/p6_l3_anchor.py`: run the afternoon naive+real arms and the `+fill` arm over 32
+  seeds, compute the gaps and their 15-minute block-bootstrap CIs, and render **FIG-11** (PnL bars +
+  gap CIs; a markout panel; a fill-count inset) plus `l3_anchor.parquet` / `_summary.json`.
+
+### 3. The result, and the honesty around it
+Afternoon, out-of-sample: `PnL_naive=−$7,232`, `PnL_real=+$719` (in-window) / `−$1,884` (all),
+`PnL_+fill=+$3,003` (mean of 32 seeds, s.d. \$1,762). So **g(naive)=$7,950 [CI $4.0k–12.1k]** falls to
+**g(+fill)=$2,284 [CI $0.1k–7.6k]**, and the block bootstrap puts `P(g_fill < g_naive) ≈ 0.98`. The
+mechanism is visible in the fill counts — naive 2,425, real 175 (a 14× over-fill), `+fill` 57 — and in
+the markout panel, where the naive proxy's fills are *more* adversely selected than the true-queue
+fills at both +1 s and +10 s: the naive backtest's extra profit is exactly the fills a real queue
+would have denied, and most of those are losers.
+
+Three honesty rails, carried from Entry 24 and extended: (i) the headline is the **in-window** gap
+(contaminated fills under-count the queue ahead → optimistic); the in-window subset is
+selection-biased toward small queues, so its wide CI is **low power, not degeneracy**. (ii) The
+`+fill` model is calibrated at the **operating point** (the at-touch maker lives at `queue_frac ≈
+[0.5,1.0]`); the curve is supported there and clipped flat elsewhere — fine for this strategy, stated
+as a bound. (iii) We pre-committed to **reporting whichever regime occurred**: had `g(+fill) ≥
+g(naive)` the entry would say so plainly — the §5 sensitivity decomposition and the §4 L2 no-go are the
+load-bearing contributions and stand either way. This is a single day with a wide `+fill` CI; the
+multi-day, full-depth Databento MBO replication (P6.3) is the confirmation.
+
+### 4. Papers used, and how exactly
+arXiv **2403.02572** (*Fill Probabilities in a LOB with State-Dependent Dynamics*) is the estimator we
+both **use and grade**: Step 2 fit `P(fill|queue_frac)` because L2 gave no truth; here we fit the same
+isotonic object on FIFO labels and then, uniquely, check it against the true queue — the paper supplies
+the method; L3 supplies the answer key. Moallemi–Yuan (*Queue Position Valuation*) is the economic
+reading of the markout panel: queue position has value because the back of the queue is where
+adverse-selected fills live, which is exactly the naive-vs-real markout gap. The block bootstrap
+(Künsch, *Ann. Statist.* 1989) gives dependence-robust CIs. Theory backbone: Harris ch. 6
+(price–time priority), Bouchaud *TQP* (queue dynamics, information content of a passive fill).
+
+### 5. Deliverables + figure track
+Code: `core/src/true_fill.rs` (+ `bin/true_fill.rs`) `+fill` arm / `--quote-window` / `--emit-labels`;
+`scripts/p6_fill_calibrate_aapl.py`; `experiments/figures/p6_l3_anchor.py`. Data (gitignored,
+regenerable): `data/aapl_fill_table.txt`, `experiments/data/p6/{aapl_fill_labels.parquet,
+aapl_fill_model.json,l3_anchor.parquet,l3_anchor_summary.json}`. Figure: `experiments/p6_l3_anchor.png`
+(FIG-11). Docs synced: DRAFT §6 results (v2) + §7 bounds, FIGURES.md FIG-11, PLAN/README.
+
+**Manual test (PLAN P6.2 / Step 5):** from repo root, the full chain reproduces end-to-end —
+`(cd core && cargo build --release --bin true_fill)` → `.venv/bin/python
+scripts/p6_fill_calibrate_aapl.py` → `.venv/bin/python scripts/p25_gen_fill_tables.py --src
+experiments/data/p6/aapl_fill_model.json --emit-runtime data/aapl_fill_table.txt` → `.venv/bin/python
+experiments/figures/p6_l3_anchor.py`. Check: the printed `g(naive)` ≈ \$7.9k falls to `g(+fill)` ≈
+\$2.3k, the figure shows the `+fill` bar between naive and real, and the stated direction (**gap
+CLOSES**) matches the numbers. Spot-check the honesty: the `+fill` CI lower edge is near zero (wide,
+low power) and the markout panel shows naive more adversely selected than real.
+
+---
+*(Next entry: Step 6 — final assembly: §7 limitations + reproducibility statement, sync `paper_clean.md`,
+`make paper` PDF, page-budget pass.)*

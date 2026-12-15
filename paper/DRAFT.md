@@ -451,7 +451,7 @@ strategies' small negative PnL bases), is significant across seeds for every mak
 zero for takers — so a backtest's realism budget should be spent where the strategy actually
 interacts with the book.*
 
-## 6. The L3 equity anchor (NASDAQ AAPL) ◐ — *the escape from the L2 no-go* — [FIG to come, Step 5]
+## 6. The L3 equity anchor (NASDAQ AAPL) ◑ — *the escape from the L2 no-go* — [FIG-11]
 
 > **Draft prose (v0, 2026-12-02 — equity mechanics; results follow in a later revision):**
 > The L2 no-go of §4 is a statement about the *data*, not the simulator: where an independent fill
@@ -510,10 +510,52 @@ interacts with the book.*
 > validated by a byte-exact reproduction of the independent equity backtest's naive PnL, a
 > deterministic regression invariant on the shared book/clock/fee machinery.
 
+> **Draft prose (v2, 2026-12-11 — the three-way anchor result; FIG-11):**
+> We now add the calibrated fill model as a third arm and ask the question the whole L3 detour is for:
+> does adding a realism component move the backtest *closer* to the truth? The at-the-touch maker is
+> run under three fill rules on one shared book, clock and quote, at zero latency — **naive**
+> trade-through, **+fill** (the calibrated probabilistic model), and the **true-FIFO** ground truth —
+> and we report `g(cfg) = |PnL_cfg − PnL_real|` against the in-window headline. To avoid a target
+> mismatch the fill model is calibrated with the *same* true-FIFO rule that defines `PnL_real`: the
+> engine emits, at every decision step, the at-touch quote's realized fill outcome and its queue
+> fraction, and an isotonic `P(fill | queue_fraction)` is fit on these labels. Calibration and
+> evaluation are time-disjoint — the model is fit on the **morning** session (to 12:45) and the three
+> arms are compared out-of-sample on the **afternoon** — and only in-window (fully observed) labels
+> are used. Confidence intervals are a block bootstrap over fifteen-minute afternoon blocks of the
+> running mark-to-market equity increments (fills are serially correlated, so block rather than i.i.d.
+> resampling), nested with the `+fill` arm's fill-draw seed.
+>
+> On AAPL 2012-06-21, the naive proxy predicts an afternoon PnL of **−\$7{,}232**, the true FIFO queue
+> gives **+\$719** (in-window headline; −\$1{,}884 over all fills), and the calibrated model gives
+> **+\$3{,}003** (mean over 32 seeds, seed s.d. \$1{,}762). The gap to ground truth therefore falls
+> from **g(naive) = \$7{,}950** (95% block-bootstrap CI [\$4.0k, \$12.1k]) to **g(+fill) = \$2{,}284**
+> ([\$0.1k, \$7.6k]): the fill model **closes the gap**, with a block-bootstrap probability of
+> **0.98** that `g(+fill) < g(naive)`. The mechanism is explicit in the fill counts — the naive proxy
+> books **2{,}425** afternoon fills to the true queue's **175** (a 14× over-fill from assuming
+> front-of-queue), the calibrated arm **57** — and in the markout panel, where naive fills are more
+> adversely selected than the true-queue fills at both +1 s and +10 s. This is the first result in the
+> project to measure, against an independent ground truth, a realism component *reducing* backtest
+> error rather than merely *moving* PnL.
+>
+> *We report the regime that occurred and do not overclaim it.* The result is a single equity day; the
+> `+fill` confidence interval is wide and its lower edge sits near zero, so the direction is clear but
+> the magnitude is weakly identified — exactly the low-power situation the in-window selection bias
+> predicts, not evidence against the effect. Had `g(+fill) ≥ g(naive)` we would have reported that
+> straight: the sensitivity decomposition (§5) and the L2 no-go (§4) are the paper's load-bearing
+> contributions and stand regardless of which way this single-day anchor falls. A multi-day,
+> full-depth (Databento MBO) replication is the natural next step (§7).
+
 ## 7. Limitations & Conclusion ◻
 - Crypto-L2-only validation for the sensitivity study; single-venue; the L3 anchor is a single
   equity day with level-10 truncation (a measured in-window-completeness bound) — be loud about
   these, reviewers respect it.
+- **L3 anchor, specific bounds:** (i) the `+fill` model is calibrated at the *operating point* — the
+  at-the-touch maker lives at queue fraction ≈ [0.5, 1.0], so the fitted curve is supported there and
+  flat-clipped elsewhere; this is the regime the strategy queries, but a different strategy would need
+  a wider-support fit. (ii) The block bootstrap resamples 15-minute equity-increment blocks; with ~13
+  afternoon blocks the CIs are wide (honestly so). (iii) The gap-closing result holds for *this* day
+  and strategy; a multi-day, full-depth **Databento MBO** replication (true `order_id` on every fill,
+  full-depth seed snapshot, held-out days) is the planned confirmation (P6.3).
 - **Future work (fill model):** the shipped fill model conditions on side and queue fraction only,
   at a single 1 s horizon applied as a memoryless hazard. Conditioning the fill surface on richer
   market state (spread, short-horizon volatility, OFI) and using the full multi-horizon curve set —

@@ -32,7 +32,7 @@ learning journal (theory + papers + every design decision, written as the projec
 | **P3.4** | Generate from checkpoint, score realism, autoregressive book coupling | ✅ |
 | **P4** | MM/taker/RL ablation, held-out Day B, bootstrap CIs — **reframed** (see below) | ✅ |
 | **P6.1** | LOBSTER ITCH convert + book-parity; level-10 incompleteness finding | ✅ |
-| **P6.2** | Equity-correct backtest + LOBSTER trades (pt 1); true order-ID FIFO fills → independent `PnL_real`, g(naive)≈$13–18k on AAPL (pt 2, 39 tests + byte-exact cross-check + hand-traced manual test) | ✅ |
+| **P6.2** | Equity-correct backtest + LOBSTER trades (pt 1); true order-ID FIFO fills → independent `PnL_real` (pt 2, 39 tests + byte-exact cross-check); **L3 anchor (pt 3): naive vs calibrated-`+fill` vs true-FIFO — g(naive) $7.9k CLOSES to g(+fill) $2.3k on AAPL afternoon, block-bootstrap P=0.98 (FIG-11)** | ✅ |
 | **P5** | Write-up & open-source release (publication pivot in progress) | ◐ |
 
 > **Publication pivot (2026-12-01, after a 3-reviewer audit).** The crypto-L2 metric is degenerate
@@ -48,7 +48,7 @@ learning journal (theory + papers + every design decision, written as the projec
 hft-simlab/
 ├── core/          Rust crate `lob-core`: order book, streaming replay, latency & impact models
 │   ├── src/         book.rs · events.rs · npz.rs · latency.rs · impact.rs
-│   └── src/bin/     replay.rs · fill_labeler.rs · latency_profiler.rs
+│   └── src/bin/     replay.rs · backtest.rs · fill_labeler.rs · true_fill.rs · lobster_parity.rs · latency_profiler.rs
 ├── scripts/       Python (uv): data conversion, calibration, parity, benchmarks (p0…p24)
 ├── experiments/   figure scripts + rendered figures (intermediate parquet is gitignored)
 ├── docs/          JOURNAL.md — the learning journal

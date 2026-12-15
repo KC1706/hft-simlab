@@ -30,6 +30,37 @@ use crate::events::{
     Event, BUY_EVENT, DEPTH_BBO_EVENT, DEPTH_CLEAR_EVENT, DEPTH_EVENT, DEPTH_SNAPSHOT_EVENT,
     LOCAL_EVENT, SELL_EVENT, TRADE_EVENT,
 };
+use crate::fill::{CalibratedFillModel, FillCriterion, Horizon};
+
+/// Inline xorshift64* — copied from `core/src/bin/backtest.rs` so the `+fill` arm here draws fills
+/// from the **same** generator the P4 equity backtest uses, making its mechanics identical.
+struct Xor64(u64);
+impl Xor64 {
+    fn new(seed: u64) -> Self {
+        Self(seed | 1)
+    }
+    fn next_f64(&mut self) -> f64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Convert a 1 s cumulative fill probability into a scheduled fill instant from `active_ts` via the
+/// memoryless (exponential) hazard with the matching 1 s mass — identical to `backtest.rs`.
+fn schedule_fill_time(active_ts: i64, p_1s: f64, rng: &mut Xor64) -> i64 {
+    if p_1s <= 0.0 {
+        return i64::MAX;
+    }
+    let lambda = -(1.0 - p_1s.min(0.999999)).ln();
+    let u = rng.next_f64().min(1.0 - 1e-12);
+    let dt_s = -(1.0 - u).ln() / lambda;
+    let dt_ns = (dt_s * NS_PER_S as f64).min(i64::MAX as f64) as i64;
+    active_ts.saturating_add(dt_ns)
+}
 
 const NS_PER_S: i64 = 1_000_000_000;
 const EPS: f64 = 1e-9;
@@ -47,12 +78,15 @@ const IVAL_HIDDEN: i64 = 5; // hidden execution (no visible-book change)
 pub enum Rule {
     Real,
     Naive,
+    /// Calibrated probabilistic fill: P(fill | queue_frac), Step-5 `+fill` arm.
+    Fill,
 }
 impl Rule {
     pub fn as_str(self) -> &'static str {
         match self {
             Rule::Real => "real",
             Rule::Naive => "naive",
+            Rule::Fill => "fill",
         }
     }
 }
@@ -76,6 +110,11 @@ pub struct Config {
     /// Regression mode: run ONLY the naive arm, gate it on its own position, with `latency_ns`
     /// matching backtest — so its PnL is byte-identical to the backtest equity naive row.
     pub naive_only: bool,
+    /// Quoting window [start, end) in ns-since-midnight: quotes are only PLACED while the grid time
+    /// is inside it (the book still reconstructs from the full stream, so the queue is warmed). The
+    /// default spans all time, so the committed Entry-24 run is unchanged. Step 5 sets the afternoon.
+    pub window_start: i64,
+    pub window_end: i64,
 }
 impl Config {
     /// Clean comparison preset: EQUITY mechanics, **zero latency** on both arms.
@@ -89,6 +128,8 @@ impl Config {
             price_scale: 10_000.0,
             latency_ns: 0,
             naive_only: false,
+            window_start: i64::MIN,
+            window_end: i64::MAX,
         }
     }
     /// Regression preset: reproduce backtest's equity naive path exactly (10 ms latency, naive-only).
@@ -124,8 +165,11 @@ pub struct Summary {
     pub pnl_real_all: f64,
     pub pnl_real_inwindow: f64,
     pub pnl_naive: f64,
+    /// Calibrated `+fill` arm PnL (NaN when no fill model is loaded).
+    pub pnl_fill: f64,
     pub n_fills_real: u64,
     pub n_fills_naive: u64,
+    pub n_fills_fill: u64,
     pub filled_shares_real: f64,
     pub in_window_frac: f64,
     pub mean_markout_1s: f64,
@@ -145,8 +189,12 @@ struct Quote {
     tick: i64,
     px: f64,
     active_ts: i64,
+    /// Grid time this quote was placed (= active_ts − latency); the label's `ts_placed`.
+    placed_ts: i64,
     shares_ahead: f64,
     shares_ahead_at_place: f64,
+    /// Resting depth at our price at placement (= shares_ahead_at_place); the `+fill` queue_frac base.
+    level_qty_at_place: f64,
     ahead_ids: HashSet<u64>,
     contaminated: bool,
     filled_real: f64,
@@ -158,6 +206,32 @@ struct NaiveQuote {
     px: f64,
     active_ts: i64,
     filled: bool,
+}
+
+/// Our at-the-touch quote for the calibrated `+fill` arm. The fill model turns the queue fraction
+/// into a `scheduled_ts`; if the quote survives (is not requoted away) to that instant, it fills a
+/// whole lot — exactly the mechanics of `backtest.rs`'s equity `+fill` maker.
+struct FillQuote {
+    tick: i64,
+    px: f64,
+    active_ts: i64,
+    scheduled_ts: i64,
+    filled: bool,
+}
+
+/// One grid-step at-touch placement label under the true-FIFO rule, for the Step-5 fill-model
+/// calibration (morning slice, in-window only). `filled` = did the real-arm quote get any fill
+/// during its one-grid life. `queue_frac = level_qty / (level_qty + lot)` matches the backtest
+/// `+fill` arm's queue fraction exactly, so the fitted P(fill|queue_frac) is queried consistently.
+#[derive(Clone, Copy, Debug)]
+pub struct LabelRecord {
+    pub ts_placed: i64,
+    pub side: Side,
+    pub queue_frac: f64,
+    pub shares_ahead: f64,
+    pub level_qty: f64,
+    pub filled: bool,
+    pub in_window: bool,
 }
 
 #[inline]
@@ -179,6 +253,8 @@ pub struct Driver {
     real_ask: Option<Quote>,
     naive_bid: Option<NaiveQuote>,
     naive_ask: Option<NaiveQuote>,
+    fill_bid: Option<FillQuote>,
+    fill_ask: Option<FillQuote>,
     next_grid: i64,
     last_mid: f64,
     // accounting
@@ -188,10 +264,19 @@ pub struct Driver {
     iw_pos: f64,
     naive_cash: f64,
     naive_pos: f64,
+    fill_cash: f64,
+    fill_pos: f64,
     n_fills_real: u64,
     n_fills_naive: u64,
+    n_fills_fill: u64,
     filled_shares_real: f64,
     n_inwindow_real: u64,
+    // calibrated +fill arm (Step 5): None ⇒ arm off (committed Entry-24 run is unchanged).
+    fill_model: Option<CalibratedFillModel>,
+    rng: Xor64,
+    // --emit-labels: collect per-grid-step at-touch FIFO fill labels instead of running PnL arms.
+    emit_labels: bool,
+    labels: Vec<LabelRecord>,
     // outputs
     fills: Vec<FillRecord>,
     // markout clocks (fill index, deadline ns, mid at fill, sign)
@@ -218,6 +303,8 @@ impl Driver {
             real_ask: None,
             naive_bid: None,
             naive_ask: None,
+            fill_bid: None,
+            fill_ask: None,
             next_grid: i64::MIN,
             last_mid: f64::NAN,
             real_cash: 0.0,
@@ -226,10 +313,17 @@ impl Driver {
             iw_pos: 0.0,
             naive_cash: 0.0,
             naive_pos: 0.0,
+            fill_cash: 0.0,
+            fill_pos: 0.0,
             n_fills_real: 0,
             n_fills_naive: 0,
+            n_fills_fill: 0,
             filled_shares_real: 0.0,
             n_inwindow_real: 0,
+            fill_model: None,
+            rng: Xor64::new(0x9E37_79B9_7F4A_7C15),
+            emit_labels: false,
+            labels: Vec::new(),
             fills: Vec::new(),
             mk1: VecDeque::new(),
             mk10: VecDeque::new(),
@@ -252,6 +346,23 @@ impl Driver {
     /// to stderr (seconds-since-midnight, matching the LOBSTER message CSV), then stop tracing.
     pub fn set_trace(&mut self, on: bool) {
         self.trace = on;
+    }
+
+    /// Enable the calibrated `+fill` arm with a loaded fill table and a per-run seed (so the
+    /// exponential fill draws are reproducible and can be bootstrapped across seeds).
+    pub fn set_fill_model(&mut self, model: CalibratedFillModel, seed: u64) {
+        self.fill_model = Some(model);
+        self.rng = Xor64::new(seed ^ 0x9E37_79B9_7F4A_7C15);
+    }
+
+    /// Collect per-grid-step at-touch FIFO fill labels (and suppress the PnL arms). Read with
+    /// [`Driver::labels`] after [`Driver::finish`].
+    pub fn set_emit_labels(&mut self, on: bool) {
+        self.emit_labels = on;
+    }
+
+    pub fn labels(&self) -> &[LabelRecord] {
+        &self.labels
     }
 
     /// Process one feed event. Mirrors backtest's loop order: grid requote (using the pre-event
@@ -301,12 +412,45 @@ impl Driver {
         if let Some(m) = self.book.mid() {
             self.last_mid = m;
         }
+        self.check_fill_arm(now);
         self.resolve_markouts(now);
+    }
+
+    /// +FILL arm: a scheduled fill triggers once its instant arrives and the quote is still live.
+    fn check_fill_arm(&mut self, now: i64) {
+        if self.fill_model.is_none() {
+            return;
+        }
+        for side in [Side::Bid, Side::Ask] {
+            let hit = {
+                let q = match side {
+                    Side::Bid => self.fill_bid.as_ref(),
+                    Side::Ask => self.fill_ask.as_ref(),
+                };
+                matches!(q, Some(q) if !q.filled && now >= q.active_ts && now >= q.scheduled_ts)
+            };
+            if hit {
+                let (t, p) = {
+                    let q = match side {
+                        Side::Bid => self.fill_bid.as_mut().unwrap(),
+                        Side::Ask => self.fill_ask.as_mut().unwrap(),
+                    };
+                    q.filled = true;
+                    (q.tick, q.px)
+                };
+                self.fill_fill(side, t, p, now);
+            }
+        }
     }
 
     /// Finalize: mark remaining inventory at the last mid and return the summary. Unresolved
     /// markouts stay `None` (serialized as NaN).
     pub fn finish(&mut self) -> Summary {
+        // Flush the final grid's outstanding real quotes as labels (no requote follows them).
+        if self.emit_labels {
+            self.emit_label(Side::Bid);
+            self.emit_label(Side::Ask);
+        }
         let m = self.last_mid;
         let scale = self.cfg.price_scale;
         let (mut s1, mut n1, mut s10, mut n10) = (0.0, 0u64, 0.0, 0u64);
@@ -324,8 +468,14 @@ impl Driver {
             pnl_real_all: (self.real_cash + self.real_pos * m) / scale,
             pnl_real_inwindow: (self.iw_cash + self.iw_pos * m) / scale,
             pnl_naive: (self.naive_cash + self.naive_pos * m) / scale,
+            pnl_fill: if self.fill_model.is_some() {
+                (self.fill_cash + self.fill_pos * m) / scale
+            } else {
+                f64::NAN
+            },
             n_fills_real: self.n_fills_real,
             n_fills_naive: self.n_fills_naive,
+            n_fills_fill: self.n_fills_fill,
             filled_shares_real: self.filled_shares_real,
             in_window_frac: if self.n_fills_real == 0 {
                 f64::NAN
@@ -341,47 +491,111 @@ impl Driver {
     // --- quoting -----------------------------------------------------------------------------
 
     fn requote(&mut self, grid_now: i64) {
+        // Step 5: record the OUTGOING real quotes (one grid-step life) as FIFO fill labels, before
+        // they are replaced below. A quote that got any fill during its life is labeled filled.
+        if self.emit_labels {
+            self.emit_label(Side::Bid);
+            self.emit_label(Side::Ask);
+        }
         if self.trace && !self.trace_done {
             // a new quote lifecycle begins — drop the old (unfilled) lifecycle's trace.
             self.trace_buf_bid.clear();
             self.trace_buf_ask.clear();
         }
+        let in_window = grid_now >= self.cfg.window_start && grid_now < self.cfg.window_end;
         let active_ts = grid_now + self.cfg.latency_ns;
         let bid_px = self.book.best_bid().map(|l| l.px).filter(|p| p.is_finite() && *p > 0.0);
         let ask_px = self.book.best_ask().map(|l| l.px).filter(|p| p.is_finite() && *p > 0.0);
 
-        // NAIVE arm — gated on its own inventory.
+        // NAIVE arm — gated on its own inventory. Off in label mode; placed only inside the window.
         self.naive_bid = None;
         self.naive_ask = None;
-        if self.naive_pos < self.cfg.max_pos {
-            if let Some(px) = bid_px {
-                self.naive_bid = Some(NaiveQuote { tick: self.book.px_to_tick(px), px, active_ts, filled: false });
+        if !self.emit_labels && in_window {
+            if self.naive_pos < self.cfg.max_pos {
+                if let Some(px) = bid_px {
+                    self.naive_bid = Some(NaiveQuote { tick: self.book.px_to_tick(px), px, active_ts, filled: false });
+                }
             }
-        }
-        if self.naive_pos > -self.cfg.max_pos {
-            if let Some(px) = ask_px {
-                self.naive_ask = Some(NaiveQuote { tick: self.book.px_to_tick(px), px, active_ts, filled: false });
+            if self.naive_pos > -self.cfg.max_pos {
+                if let Some(px) = ask_px {
+                    self.naive_ask = Some(NaiveQuote { tick: self.book.px_to_tick(px), px, active_ts, filled: false });
+                }
             }
         }
 
-        // REAL arm — gated on its own inventory (skipped in the backtest-cross-check mode).
+        // +FILL arm — calibrated probabilistic fills (only when a model is loaded). Same inventory
+        // gate, same at-touch price, same queue_frac = depth/(depth+lot) as backtest.rs.
+        self.fill_bid = None;
+        self.fill_ask = None;
+        if !self.emit_labels && in_window && self.fill_model.is_some() {
+            if self.fill_pos < self.cfg.max_pos {
+                if let Some(px) = bid_px {
+                    self.fill_bid = Some(self.make_fill_quote(Side::Bid, px, active_ts));
+                }
+            }
+            if self.fill_pos > -self.cfg.max_pos {
+                if let Some(px) = ask_px {
+                    self.fill_ask = Some(self.make_fill_quote(Side::Ask, px, active_ts));
+                }
+            }
+        }
+
+        // REAL arm — gated on its own inventory (skipped in the backtest-cross-check mode). Runs in
+        // label mode (it is what the labels are OF); placed only inside the window.
         self.real_bid = None;
         self.real_ask = None;
-        if !self.cfg.naive_only {
+        if !self.cfg.naive_only && in_window {
             if self.real_pos < self.cfg.max_pos {
                 if let Some(px) = bid_px {
-                    self.real_bid = Some(self.make_quote(Side::Bid, px, active_ts));
+                    self.real_bid = Some(self.make_quote(Side::Bid, px, active_ts, grid_now));
                 }
             }
             if self.real_pos > -self.cfg.max_pos {
                 if let Some(px) = ask_px {
-                    self.real_ask = Some(self.make_quote(Side::Ask, px, active_ts));
+                    self.real_ask = Some(self.make_quote(Side::Ask, px, active_ts, grid_now));
                 }
             }
         }
     }
 
-    fn make_quote(&self, side: Side, px: f64, active_ts: i64) -> Quote {
+    /// Log the outgoing real quote on `side` as a fill label (filled = it got any fill this life).
+    fn emit_label(&mut self, side: Side) {
+        let q = match side {
+            Side::Bid => self.real_bid.as_ref(),
+            Side::Ask => self.real_ask.as_ref(),
+        };
+        if let Some(q) = q {
+            let lot = self.cfg.lot;
+            let level_qty = q.level_qty_at_place;
+            let queue_frac = if level_qty + lot > 0.0 { level_qty / (level_qty + lot) } else { 0.0 };
+            self.labels.push(LabelRecord {
+                ts_placed: q.placed_ts,
+                side,
+                queue_frac,
+                shares_ahead: q.shares_ahead_at_place,
+                level_qty,
+                filled: q.filled_real > EPS,
+                in_window: !q.contaminated,
+            });
+        }
+    }
+
+    /// Build a `+fill` quote: look up P(fill within 1 s | queue_frac) and schedule its fill instant.
+    fn make_fill_quote(&mut self, side: Side, px: f64, active_ts: i64) -> FillQuote {
+        let tick = self.book.px_to_tick(px);
+        let depth = self.book.qty_at_tick(side, tick);
+        // ~1 behind real depth (back of queue), 0 if the level is empty — identical to backtest.rs.
+        let queue_frac = depth / (depth + self.cfg.lot);
+        let p1 = self
+            .fill_model
+            .as_ref()
+            .unwrap()
+            .p_fill(side, FillCriterion::Any, Horizon::S1, queue_frac);
+        let scheduled_ts = schedule_fill_time(active_ts, p1, &mut self.rng);
+        FillQuote { tick, px, active_ts, scheduled_ts, filled: false }
+    }
+
+    fn make_quote(&self, side: Side, px: f64, active_ts: i64, grid_now: i64) -> Quote {
         let tick = self.book.px_to_tick(px);
         let shares_ahead = self.book.qty_at_tick(side, tick);
         let key = level_key(tick, side);
@@ -404,8 +618,10 @@ impl Driver {
             tick,
             px,
             active_ts,
+            placed_ts: grid_now,
             shares_ahead,
             shares_ahead_at_place: shares_ahead,
+            level_qty_at_place: shares_ahead,
             ahead_ids,
             contaminated,
             filled_real: 0.0,
@@ -653,6 +869,20 @@ impl Driver {
         self.push_fill(Rule::Naive, side, tick, px, shares, now, f64::NAN, None);
     }
 
+    fn fill_fill(&mut self, side: Side, tick: i64, px: f64, now: i64) {
+        let shares = self.cfg.lot;
+        let (dp, dc) = if side == Side::Bid {
+            (shares, -px * shares)
+        } else {
+            (-shares, px * shares)
+        };
+        let fee = self.cfg.maker_fee_per_share * shares;
+        self.fill_pos += dp;
+        self.fill_cash += dc - fee;
+        self.n_fills_fill += 1;
+        self.push_fill(Rule::Fill, side, tick, px, shares, now, f64::NAN, None);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn push_fill(
         &mut self,
@@ -719,7 +949,8 @@ mod tests {
     fn cfg() -> Config {
         // lot 10 / max_pos 1000 keeps the gate out of the way; zero latency.
         Config { grid_ns: 1_000_000_000, book_tick_size: 1.0, lot: 10.0, max_pos: 1000.0,
-                 maker_fee_per_share: 0.0, price_scale: 1.0, latency_ns: 0, naive_only: false }
+                 maker_fee_per_share: 0.0, price_scale: 1.0, latency_ns: 0, naive_only: false,
+                 window_start: i64::MIN, window_end: i64::MAX }
     }
 
     fn depth(ts: i64, side: Side, px: f64, qty: f64, ival: i64, oid: u64, fval: f64) -> Event {
