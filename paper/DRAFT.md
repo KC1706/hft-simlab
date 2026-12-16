@@ -17,8 +17,8 @@ simulator — queue/fill, latency, and market-impact feedback each calibrated fr
 and each removable — and use it for a **strategy-dependent PnL-sensitivity decomposition**: we
 measure the signed PnL correction each assumption applies, across a maker family, an OFI taker, and
 a learned market maker, on a calibration day and one held-out day. The fill/queue assumption is the
-dominant correction for makers — on the held-out day it is worth **≈ +0.6 to +1.2 bps of traded
-notional** — is statistically significant across simulator seeds for every maker, and is **exactly
+dominant correction for makers — on the held-out day the naive backtest **understates maker PnL by
+≈15–40%** — is statistically significant across simulator seeds for every maker, and is **exactly
 zero for the taker** (which fills at the touch), the sharpest cross-strategy contrast in the study.
 We also report a **no-go result**: on level-2 data the only available fill ground truth is
 byte-identical to the naive configuration, so a fill model *cannot be validated* on L2 — a claim
@@ -46,15 +46,16 @@ single held-out day** (n = 2 days, one symbol), not as a cross-day generalizatio
      data), where an independent ground truth *does* exist, as the escape from the L2 no-go (§6).
 
 ## 2. Related Work ◐ — *reframed 2026-12-02*
-- **Reality gap & simulation fidelity:** arXiv 2603.24137 (Madet et al.) gives a
+- **Reality gap & simulation fidelity:** arXiv 2603.24137 (Noble, Rosenbaum & Souilmi, *Bridging
+  the Reality Gap in Limit Order Book Simulation*) gives a
   projection/estimation/validation recipe for closing the sim-to-real gap, and a latency-race
   timing analysis that motivates §3.3's race-mode model. **Novelty delta:** rather than a
   gap-closing recipe, we deliver a *component-wise PnL-sensitivity decomposition* — how much each
   assumption moves each strategy's PnL — and we name the condition under which the gap-closing
   question is not even identifiable (the L2 no-go, §4). ABIDES (arXiv 1904.12066) is the
   agent-based precedent.
-- **Queue & fills:** Moallemi & Yuan (queue-position value) and arXiv 2403.02572 (Hamdan &
-  Sirignano, fill-probability estimation from L2 data); our fitted model follows the latter's
+- **Queue & fills:** Moallemi & Yuan (queue-position value) and arXiv 2403.02572 (Lokin & Yu,
+  *Fill Probabilities in a Limit Order Book with State-Dependent Stochastic Order Flows*); our fitted model follows the latter's
   virtual-order-labeling idea but estimates the reduced object we actually use — **P(fill | side,
   queue fraction)** by isotonic regression (§3.2) — not a full state-conditioned surface. Richer
   state-conditioned and multi-horizon fill models (e.g. the convolutional-transformer survival
@@ -182,7 +183,8 @@ single held-out day** (n = 2 days, one symbol), not as a cross-day generalizatio
   > We treat the feed latency as the entry-path lower bound; the response leg is assumed
   > equal (symmetric network path), giving an estimated order round-trip mode of 4.4 ms.
   >
-  > We additionally implement a race-mode component following arXiv 2603.24137: after each
+  > We additionally implement a race-mode component following Noble, Rosenbaum & Souilmi
+  > (arXiv 2603.24137): after each
   > trigger event (best-quote change or trade exceeding a volume threshold), all orders
   > submitted within one estimated round-trip window are assigned a uniform arrival-time
   > jitter U(0, 4.4 ms) on top of the base log-normal sample. This models the empirical
@@ -193,10 +195,14 @@ single held-out day** (n = 2 days, one symbol), not as a cross-day generalizatio
   > the ablation of §5.
 - 3.4 Impact-feedback propagator + calibration (P2.4 → here) — [FIG-6] ◐
   > **Draft prose (v0, 2026-06-13 — propagator calibration):**
-  > We model the market-impact feedback following Bouchaud et al. (*Trades, Quotes &
-  > Prices*; arXiv 2603.24137): after a fill of signed volume εV, the mid-price is
-  > shifted by G(τ) = G₀ × τ^{−β} × ε × κ√V, where G(τ) is the power-law propagator
-  > and κ√V is the square-root impact law amplitude. The square-root coefficient is
+  > We model the market-impact feedback as a square-root impact law with power-law temporal
+  > decay, in the propagator tradition of Bouchaud et al. (*Trades, Quotes and Prices*,
+  > Cambridge University Press, 2018) and using the execution-time feedback kernel of Noble,
+  > Rosenbaum & Souilmi (arXiv 2603.24137): after a fill of signed volume εV the mid-price is
+  > shifted by impact(τ) = κ × ε × √V × τ^{−β}, where κ√V is the square-root impact amplitude
+  > and τ^{−β} the power-law decay. (Note: G₀ cancels in the implemented kernel, so the 1 s
+  > unit-fill impact is κ ≈ 162.6 ticks; the earlier G₀·R(1 s)=64.8 framing was a prose error.)
+  > The square-root coefficient is
   > calibrated empirically from 100-millisecond trade response on the evaluation day:
   > E[ε × Δmid(100ms)] as a function of √V gives κ = 162.6 ticks/√BTC [FIG-6b].
   > The propagator decay exponent β = 0.5 is taken from the Bouchaud literature for
@@ -599,8 +605,8 @@ here requires a GPU (the appendix generative model trains on free-tier cloud GPU
 
 **Conclusion.** We have presented an open, independently-ablatable LOB simulator and used it for
 four results: a strategy-dependent decomposition of *which* backtest assumption moves *which*
-strategy's PnL and by how much (§5); a named level-2 no-go theorem showing that a fill model is
-*unvalidatable* on L2 because the only available ground truth is byte-identical to the naive
+strategy's PnL and by how much (§5); a named level-2 no-go result showing that a fill model's PnL
+effect is *unvalidatable* on L2 because the only PnL ground truth is byte-identical to the naive
 baseline (§4); one properly reconstructed level-3 equity anchor on which a calibrated fill model
 measurably *reduces* backtest error against true order-ID FIFO ground truth, closing
 `g(naive) = $7{,}950` to `g(+fill) = $2{,}284` with block-bootstrap probability 0.98 (§6); and a
