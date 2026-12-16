@@ -2775,5 +2775,78 @@ generative model is Appendix A. The headline (a calibrated fill model *closes* t
 FIG-11. `cd core && cargo test` still shows 39 passing (no code changed this step).
 
 ---
-*(Project roadmap complete: Steps 1–6 done. Next work, when resumed, is the P6.3 multi-day Databento MBO
-replication — the one item needing a data budget — and the arXiv endorsement + workshop submission.)*
+
+## Entry 27 — Pre-submission review: three lenses, and the difference between *true* and *defensible* (2026-12-16)
+
+### 1. What was done
+Not a PLAN step — a quality gate before the preprint goes public. The finished `paper_clean.md` was
+read by three independent reviewers, each with a different lens and each told to cross-check the
+prose against the committed data artifacts and the Rust/Python code, not just read it: (i) a
+skeptical q-fin.TR/ICAIF **peer reviewer** (claims support, statistical validity, accept/reject);
+(ii) a **microstructure domain expert** (is the queue/fill/impact/latency content technically
+correct, prose-vs-code); (iii) an **editor** (structure, internal numerical consistency, citations,
+typos). All three verified the headline numbers reproduce exactly against `l3_anchor_summary.json`
+and `tab1_ablation`. The fixes they surfaced — applied in commit `2cfde6e` — changed no result; they
+were about *credibility of presentation*.
+
+### 2. The theory: a result is finished when a skeptic can't poke a hole in how it's *presented*
+A true result and a publishable one are different objects. Peer review does not re-run your
+experiment; it reads your *account* of it and looks for the gap between what you did and what you
+wrote. Every fix here closes such a gap: a citation that names the wrong authors, a claim stated more
+broadly than the evidence supports, an equation that doesn't match the code, a caption that rounds
+toward the story you wanted. None of these touched the engine or the numbers, yet any one of them is
+the kind of thing a referee treats as a credibility flag for the *whole* paper. The discipline the
+entry teaches: run the adversarial read *before* submission, and treat "my data proves X" and "a
+hostile stranger cannot misread my X" as two separate bars.
+
+### 3. The fixes (grouped)
+- **Citation integrity (the big one).** All ten arXiv IDs were web-verified against the papers the
+  draft attributes them to. Every ID is a real paper — but two had **wrong author names**: 2403.02572
+  is **Lokin & Yu** (*Fill Probabilities in a LOB with State-Dependent Stochastic Order Flows*), not
+  "Hamdan & Sirignano"; and 2603.24137 is **Noble, Rosenbaum & Souilmi** (*Bridging the Reality Gap
+  in LOB Simulation*), one paper the draft had split into fictitious "Madet et al." (latency) and
+  "Bouchaud et al." (impact). That paper genuinely covers both a latency-race timing analysis (§3.3)
+  and a power-law impact kernel (§3.4), so one ID correctly serves both; *Trades, Quotes and Prices*
+  is now cited as the Bouchaud CUP 2018 **book** (no arXiv tag). Lesson: verify every ID *and* every
+  author string — a real ID with a wrong name is the trap.
+- **A claim scoped down.** "A fill model cannot be validated on L2" contradicted the paper's own §3.2
+  reliability diagram (ECE 2–4%). Narrowed everywhere (abstract/§1/§4/§7) to the true statement: the
+  fill model's **PnL effect** is unidentifiable on L2 (the PnL ground-truth proxy collapses to
+  `naive`), *distinct from* probability-calibration validation, which L2 does permit.
+- **A formula corrected to the code.** §3.4 printed `G(τ)=G₀·τ^{−β}·ε·κ√V`, which double-applies the
+  amplitude; `impact.rs` cancels G₀ and applies `impact(τ)=κ·ε·√V·τ^{−β}` (unit 1 s impact = κ ≈
+  162.6 ticks). Prose now matches the kernel; R(1 s)=64.8 relabelled a measured diagnostic, not the
+  amplitude.
+- **§6 honesty.** Rewrote the figure caption (the +fill bar does **not** sit "between" — it
+  *under*-fills the true queue ~3× (57 vs 175) yet *over*-states PnL, so the gap closes on the dollar
+  scalar, not by reproducing the fill process); disclosed the 13,670 FIFO reconstruction violations
+  (a level-10 artifact that doesn't enter PnL); added the under-fill mechanism sentence.
+- **Should-fixes/nits.** bps headline softened to the Table-1-supported "15–40%"; latency-tail
+  honesty (empirical p99 ≈137 ms vs log-normal ≈24 ms) + a cancel-latency caveat; three event counts
+  reconciled; "+9 to +26"→"+9 to +25"; a broken §6→§7 cross-ref; "no-go theorem"→"result";
+  "TAB-1"→"Table 1"; OFI expanded on first use; the "27%-from-cancellations" figure marked as the
+  60 s value; the dense abstract split into three paragraphs with the one-line answer foregrounded.
+
+### 4. Papers used / verified
+No new paper *used*, but the review's core activity was citation verification: Lokin & Yu
+(arXiv:2403.02572), Noble, Rosenbaum & Souilmi (arXiv:2603.24137), Arroyo et al. (arXiv:2306.05479),
+DeLise (arXiv:2407.16527), TRADES/Berti et al. (arXiv:2502.07071), Muhle-Karbe et al.
+(arXiv:2601.23172), Wang & Ventre / DiffLOB (arXiv:2602.03776), Kawawa-Beaudan et al. / TradeFM
+(arXiv:2602.23784), ABIDES (arXiv:1904.12066), Cont–Kukanov–Stoikov (arXiv:1011.6402) — all confirmed
+real and correctly attributed after the two author fixes.
+
+### 5. Deliverables
+Review fixes in `paper_clean.md` (+ integrity-critical items mirrored into `DRAFT.md`), committed
+`2cfde6e`; the plain-English `docs/JOURNAL_WALKTHROUGH.md` brought current through Entry 27 with a
+`make journal` build target, committed `00fcee6`. `make paper` rebuilds clean (0 missing-glyph
+warnings, 12pp); every headline number unchanged; `cargo test` 39 passing (no code touched).
+
+**Manual test (Entry 27):** `make paper && make paper 2>&1 | grep -c "Missing character"` → 0; open
+`paper/paper.pdf` and confirm §2/§3.2 cite Lokin & Yu, §2/§3.3/§3.4 cite Noble, Rosenbaum & Souilmi,
+§3.4 shows `impact(τ)=κ·ε·√V·τ^{−β}`, and the §6 caption says the +fill arm under-fills yet overstates
+PnL. `grep -nE "Madet|Hamdan|Sirignano" paper/paper_clean.md paper/DRAFT.md` returns nothing.
+
+---
+*(Project roadmap complete: Steps 1–6 done, preprint reviewed and finalised. Next work, when resumed,
+is the P6.3 multi-day Databento MBO replication — the one item needing a data budget — and the arXiv
+endorsement + workshop submission.)*
